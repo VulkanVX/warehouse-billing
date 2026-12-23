@@ -1,0 +1,265 @@
+openapi: 3.1.1
+info:
+  title: Warehouse prepaid billing
+  version: 1.0.0
+  description: |
+    Demo service for one EUR wallet per client. No authentication. Run on a trusted local machine.
+    Money is returned as decimal strings. Read large integer IDs with a 64-bit capable parser.
+    Each POST is independent unless it supplies an Idempotency-Key. Keep the same key when
+    recovering from a network failure. A new customer intent needs a new key.
+servers:
+  - url: /
+paths:
+  /clients/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ClientId'
+    get:
+      operationId: getClient
+      summary: Read the balance and one page of invoices
+      description: |
+        The balance and invoice data share one database snapshot per response. Newest invoices
+        come first, ordered by issue time and then ID. Start again without a cursor for new arrivals.
+        An open invoice leaves the entire wallet spendable.
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+        - name: include_orders
+          in: query
+          description: Set to 0 to omit order_ids and skip reading orders. The default includes every order ID on each invoice.
+          schema: {type: integer, enum: [0, 1], default: 1}
+        - name: cursor
+          in: query
+          description: The previous next_cursor issued for this client. Omit on the first page.
+          schema: {type: string, minLength: 1, maxLength: 160}
+      responses:
+        '200':
+          description: Current wallet and invoice page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Balance'
+                  - type: object
+                    required: [invoices, next_cursor]
+                    properties:
+                      invoices:
+                        type: array
+                        maxItems: 100
+                        items: {$ref: '#/components/schemas/Invoice'}
+                      next_cursor:
+                        type: [string, 'null']
+                        description: Null at the end of the history.
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422':
+          description: Invalid page size, cursor, include_orders value or unknown query parameter
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        default: {$ref: '#/components/responses/Failure'}
+  /clients/{id}/top-up:
+    parameters:
+      - $ref: '#/components/parameters/ClientId'
+    post:
+      operationId: topUp
+      summary: Credit the wallet and settle affordable open invoices
+      description: |
+        Check the wallet limit before crediting. Apply only full payments, oldest invoice first
+        (issue time, then ID). Stop at the first unaffordable invoice. Return the final balance.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody: {$ref: '#/components/requestBodies/Amount'}
+      responses:
+        '200':
+          description: Credit and any invoice settlements committed together
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Balance'
+                  - type: object
+                    required: [settled_invoice_ids]
+                    properties:
+                      settled_invoice_ids:
+                        type: array
+                        description: Invoices paid by this operation, in collection order.
+                        items: {$ref: '#/components/schemas/Id'}
+              example: {client_id: 2, currency: EUR, balance: '0.00', settled_invoice_ids: [42]}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: balance_limit or idempotency_conflict
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '422': {$ref: '#/components/responses/InvalidAmount'}
+        default: {$ref: '#/components/responses/Failure'}
+  /clients/{id}/charge:
+    parameters:
+      - $ref: '#/components/parameters/ClientId'
+    post:
+      operationId: charge
+      summary: Debit the full amount or decline without changing the wallet
+      description: A manual charge has no effect on outstanding invoices.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody: {$ref: '#/components/requestBodies/Amount'}
+      responses:
+        '200':
+          description: Charge committed
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Balance'}
+              example: {client_id: 2, currency: EUR, balance: '10.00'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: insufficient_funds or idempotency_conflict
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+              example:
+                type: urn:warehouse:insufficient-funds
+                title: Insufficient funds
+                status: 409
+                code: insufficient_funds
+                currency: EUR
+                balance: '50.00'
+                requested: '80.00'
+                shortfall: '30.00'
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '422': {$ref: '#/components/responses/InvalidAmount'}
+        default: {$ref: '#/components/responses/Failure'}
+components:
+  parameters:
+    ClientId:
+      in: path
+      name: id
+      required: true
+      schema: {$ref: '#/components/schemas/Id'}
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: false
+      description: |
+        Use one visible ASCII token without commas or spaces. A key belongs to a client across
+        both POST routes. An identical operation and normalized amount replay the original status
+        and JSON, including business declines. Other reuse conflicts. Validation failures do not
+        reserve a key. This demo retains committed receipts indefinitely.
+      schema: {type: string, minLength: 1, maxLength: 128, pattern: '^[\x21-\x2b\x2d-\x7e]+$'}
+  requestBodies:
+    Amount:
+      required: true
+      description: |
+        Maximum body size 8192 bytes. Supply only an amount. A repeated amount in an
+        otherwise single-field document returns 400. Additional fields and nested
+        values are invalid shapes and return 422.
+        Positive EUR up to 92233720368547758.07, plain decimal notation with an integer part
+        and up to two fractional digits. No signs or exponents, even for JSON numbers.
+        Prefer a decimal string to preserve accuracy on all clients. The server checks
+        the original number token. It rejects 1.230 and 1e2 with HTTP 422 even when
+        a schema validator sees only the equivalent values 1.23 and 100.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [amount]
+            additionalProperties: false
+            properties:
+              amount:
+                oneOf:
+                  - $ref: '#/components/schemas/AmountText'
+                  - type: number
+                    minimum: 0.01
+                    maximum: 92233720368547758.07
+                    multipleOf: 0.01
+          example: {amount: '30.00'}
+  schemas:
+    AmountText:
+      type: string
+      description: Positive EUR up to 92233720368547758.07. Leading zeros are allowed.
+      examples: ['0.01', '30.00', '92233720368547758.07']
+      not: {pattern: '^0+(\.0{1,2})?$|\s'}
+      # JSON Schema's numeric maximum does not apply to strings. Compare the
+      # whole euros by significant digit count, then by the first differing digit.
+      anyOf:
+        - pattern: '^0*[0-9]{1,16}(\.[0-9]{1,2})?$'
+        - pattern: "^0*([1-8][0-9]{16}|9[01][0-9]{15}|92[01][0-9]{14}|\
+            922[0-2][0-9]{13}|9223[0-2][0-9]{12}|92233[0-6][0-9]{11}|\
+            922337[01][0-9]{10}|92233720[0-2][0-9]{8}|922337203[0-5][0-9]{7}|\
+            9223372036[0-7][0-9]{6}|92233720368[0-4][0-9]{5}|922337203685[0-3][0-9]{4}|\
+            9223372036854[0-6][0-9]{3}|92233720368547[0-6][0-9]{2}|\
+            922337203685477[0-4][0-9]|9223372036854775[0-7])(\\.[0-9]{1,2})?$"
+        - pattern: '^0*92233720368547758(\.0[0-7]?)?$'
+    Id: {type: integer, format: int64, minimum: 1}
+    Money: {type: string, pattern: '^[0-9]+\.[0-9]{2}$', examples: ['0.00', '80.00']}
+    Balance:
+      type: object
+      required: [client_id, currency, balance]
+      properties:
+        client_id: {$ref: '#/components/schemas/Id'}
+        currency: {type: string, const: EUR}
+        balance: {$ref: '#/components/schemas/Money'}
+    Invoice:
+      type: object
+      required: [id, number, issued_at, total, status]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        number: {type: string}
+        issued_at: {type: string, format: date-time}
+        order_ids:
+          type: array
+          description: Present by default and omitted when include_orders=0.
+          items: {$ref: '#/components/schemas/Id'}
+        total: {$ref: '#/components/schemas/Money'}
+        status: {type: string, enum: [open, paid]}
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: {type: string, format: uri}
+        title: {type: string}
+        status: {type: integer}
+        code: {type: string}
+        currency: {type: string, const: EUR}
+        balance: {$ref: '#/components/schemas/Money'}
+        requested: {$ref: '#/components/schemas/Money'}
+        shortfall: {$ref: '#/components/schemas/Money'}
+        request_id: {type: string, format: uuid}
+  responses:
+    InvalidRequest:
+      description: Malformed JSON, repeated amount or invalid idempotency key
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    NotFound:
+      description: Missing client or invalid client ID
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    TooLarge:
+      description: Request body larger than 8192 bytes
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    UnsupportedMedia:
+      description: Expected application/json
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    InvalidAmount:
+      description: Invalid amount, fields or request shape
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Failure:
+      description: |
+        Unsupported method (405, with Allow), retryable database failure (503), or
+        unexpected failure (500). For an uncertain write outcome, retry only with the
+        original key. Never blindly repeat an unkeyed credit.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}

@@ -1,0 +1,110 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Billing;
+
+use App\Shared\ClientTransaction;
+use PDOException;
+
+final readonly class InvoiceBatch
+{
+    public function __construct(
+        private ClientTransaction $transaction,
+        private IssueInvoice $issue,
+        private SettleOpenInvoices $settle,
+    ) {}
+
+    /** @param iterable<array<int, int>> $pages Client IDs mapped to already-counted open invoices. */
+    public function process(iterable $pages): array
+    {
+        $summary = [
+            'clients' => 0, 'issued' => 0, 'paid' => 0, 'open' => 0,
+            'failed' => 0, 'collected' => '0.00', 'errors' => [],
+        ];
+        $busy = [];
+        foreach ($pages as $page) {
+            $summary['clients'] += count($page);
+            $summary['open'] += array_sum($page);
+            $this->apply(array_keys($page, 0, true), $summary, $busy);
+        }
+
+        // All ready clients have committed. Wait once, without any unrelated
+        // locks, then collect any other wallets released in the meantime.
+        if ($busy) {
+            $this->apply([array_shift($busy)], $summary);
+
+            $waiting = [];
+            foreach (array_chunk($busy, CandidateClients::PAGE_SIZE) as $ids) {
+                $this->apply($ids, $summary, $waiting);
+            }
+            foreach ($waiting as $id) {
+                $summary['errors'][$id] = 'Client still locked';
+            }
+        }
+
+        return $summary;
+    }
+
+    /**
+     * Bill a page in one transaction. If any record in it is at fault, bill its
+     * clients one by one, so a damaged client can only ever stop itself.
+     */
+    private function apply(array $ids, array &$summary, ?array &$busy = null): void
+    {
+        if (! $ids) {
+            return;
+        }
+
+        try {
+            $result = $this->execute($ids, $busy !== null);
+        } catch (BillingInvariant|PDOException $error) {
+            if (! BillingInvariant::canIsolate($error)) {
+                throw $error;
+            }
+            if (count($ids) === 1) {
+                $summary['errors'][$ids[0]] = BillingInvariant::reason($error);
+
+                return;
+            }
+            foreach ($ids as $id) {
+                $this->apply([$id], $summary, $busy);
+            }
+
+            return;
+        }
+
+        foreach ($result['busy'] ?? [] as $id) {
+            $busy[] = $id;
+        }
+        foreach (['issued', 'paid', 'open'] as $field) {
+            $summary[$field] += $result[$field];
+        }
+        $summary['collected'] = bcadd($summary['collected'], $result['collected'], 2);
+    }
+
+    /**
+     * @param  list<int>  $clientIds
+     * @return array{issued: int, paid: int, open: int, collected: string, busy?: list<int>}
+     */
+    public function execute(array $clientIds, bool $skipBusy = false): array
+    {
+        return $this->transaction->runMany($clientIds, function (array $rows) use ($clientIds): array {
+            $locked = array_column($rows, 'id');
+            $skipped = count($locked) === count($clientIds) ? [] : ['busy' => array_values(array_diff($clientIds, $locked))];
+            if (! $locked) {
+                return ['issued' => 0, 'paid' => 0, 'open' => 0, 'collected' => '0.00'] + $skipped;
+            }
+            $issued = $this->issue->execute($locked);
+            $payment = $this->settle->execute($locked);
+
+            return [
+                'issued' => $issued,
+                'paid' => $payment['paid'],
+                'open' => $payment['open'],
+                // The total across clients can exceed PHP_INT_MAX cents.
+                'collected' => bcdiv($payment['cents'], '100', 2),
+            ] + $skipped;
+        }, $skipBusy);
+    }
+}

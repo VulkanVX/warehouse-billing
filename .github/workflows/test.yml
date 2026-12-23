@@ -1,0 +1,12 @@
+name: Warehouse integration
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose config --quiet
+      - run: sh scripts/smoke.sh

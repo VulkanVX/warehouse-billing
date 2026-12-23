@@ -1,0 +1,72 @@
+# All PHP services share a build context and immutable image layers.
+x-runtime: &runtime
+  build: .
+  init: true
+  restart: unless-stopped
+  logging: &logging
+    driver: json-file
+    options: {max-size: 10m, max-file: "3"}
+  environment: &env
+    APP_ENV: local
+    APP_KEY_FILE: /var/lib/billing/app.key
+    DB_HOST: db
+    DB_PORT: 5432
+    DB_DATABASE: warehouse
+    DB_USERNAME: warehouse
+    DB_PASSWORD: local-demo-password
+  volumes:
+    - app_state:/var/lib/billing
+
+services:
+  db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_DB: warehouse
+      POSTGRES_USER: warehouse
+      POSTGRES_PASSWORD: local-demo-password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/create-test-db.sql:/docker-entrypoint-initdb.d/10-testing.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "warehouse", "-d", "warehouse"]
+      interval: 2s
+      timeout: 4s
+      retries: 45
+
+  setup:
+    <<: *runtime
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["sh", "docker/setup.sh"]
+    restart: "no"
+
+  app:
+    <<: *runtime
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      <<: *env
+      PHP_CLI_SERVER_WORKERS: "4"
+    ports:
+      - "127.0.0.1:${BILLING_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1:8000/clients/1?limit=1&include_orders=0') === false ? 1 : 0);"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 4s
+
+  scheduler:
+    <<: *runtime
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    command: ["php", "artisan", "schedule:work"]
+
+volumes:
+  pgdata:
+  app_state:
