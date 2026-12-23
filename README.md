@@ -33,7 +33,13 @@ curl -s http://127.0.0.1:8000/clients/1/charge -H 'Content-Type: application/jso
 
 **Client 2 shows the main decision.** Adding €30 returns a balance of `"0.00"`, not `"80.00"`, because the top-up also pays the open €80 invoice. `settled_invoice_ids` in the response says which invoices were paid.
 
-In PowerShell, use `curl.exe` or import [docs/openapi.yaml](docs/openapi.yaml) into an API client.
+In PowerShell, use `curl.exe` for the GET request. For the POST requests, use this form:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/clients/2/top-up -Method Post -ContentType application/json -Body '{"amount": 30}'
+```
+
+You can also import [docs/openapi.yaml](docs/openapi.yaml) into an API client.
 
 To look around without installing anything, download the [offline demo](https://github.com/VulkanVX/warehouse-billing/releases/latest/download/warehouse-billing-demo.html). It is one HTML file that shows what each request changes in the database. It is an extra, not part of the service.
 
