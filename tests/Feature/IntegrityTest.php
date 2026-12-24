@@ -85,6 +85,7 @@ final class IntegrityTest extends TestCase
         yield 'serialization retry' => ['40001', 2, 200];
         yield 'deadlock retry' => ['40P01', 1, 200];
         yield 'attempts exhausted' => ['40P01', 4, 503];
+        yield 'unknown outcome is never retried automatically' => ['40003', 1, 503];
         yield 'lock timeout' => ['55P03', 1, 503];
     }
 

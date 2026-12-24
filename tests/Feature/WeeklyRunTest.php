@@ -6,8 +6,10 @@ namespace Tests\Feature;
 
 use App\Billing\WeeklyRun;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -37,6 +39,7 @@ final class WeeklyRunTest extends TestCase
     {
         yield 'a second early' => ['2026-03-30 04:59:59 UTC', '2026-03-23 06:00:00'];
         yield 'on time in summer' => [self::MONDAY, '2026-03-30 05:00:00'];
+        yield 'a second early after clocks go back' => ['2026-10-26 05:59:59 UTC', '2026-10-19 05:00:00'];
         yield 'on time in winter' => ['2026-10-26 06:00:00 UTC', '2026-10-26 06:00:00'];
         yield 'Sunday night' => ['2026-04-05 20:59:59 UTC', '2026-03-30 05:00:00'];
         yield 'new year' => ['2027-01-01 00:00:00 UTC', '2026-12-28 06:00:00'];
@@ -108,6 +111,49 @@ final class WeeklyRunTest extends TestCase
             DB::unprepared('DROP FUNCTION refuse_client() CASCADE');
         }
         self::assertSame('3.00', $this->runIfDue()['collected']);
+        self::assertNull($this->runIfDue());
+    }
+
+    public function test_a_new_week_scans_both_pending_clients_and_new_arrivals_after_an_outage(): void
+    {
+        $this->travelTo(now()->parse(self::MONDAY));
+        $this->fundedClientsWithOrders(2);
+        $this->refuse('23514');
+        try {
+            self::assertSame(1, $this->runIfDue(1)['paid']);
+        } finally {
+            DB::unprepared('DROP FUNCTION refuse_client() CASCADE');
+        }
+
+        $this->order(1, 200);
+        $this->travel(3)->weeks();
+        self::assertSame([
+            'clients' => 2, 'issued' => 2, 'paid' => 1, 'open' => 1, 'failed' => 0, 'collected' => '1.00',
+        ], $this->runIfDue());
+        $this->assertDatabaseCount('billing_runs', 2);
+        self::assertSame('[]', DB::table('billing_runs')->orderByDesc('due_at')->value('pending'));
+        self::assertNull($this->runIfDue());
+    }
+
+    public function test_a_new_connection_cannot_close_the_week_after_the_billing_session_is_lost(): void
+    {
+        $this->travelTo(now()->parse(self::MONDAY));
+        $this->fundedClientsWithOrders(2);
+        // Replace the PostgreSQL session between the page commit and the checkpoint.
+        $reconnected = false;
+        Event::listen(TransactionCommitted::class, function () use (&$reconnected) {
+            if (! $reconnected) {
+                $reconnected = true;
+                DB::reconnect();
+            }
+        });
+
+        self::assertSame(['complete' => false, 'code' => 'billing_interrupted'], $this->runIfDue(1));
+        self::assertTrue($reconnected);
+        $this->assertDatabaseCount('billing_runs', 0);
+        self::assertSame(2, DB::table('wallet_entries')->where('kind', 'settlement')->count());
+        self::assertSame('0.00', $this->runIfDue()['collected']);
+        $this->assertDatabaseCount('invoices', 2);
         self::assertNull($this->runIfDue());
     }
 

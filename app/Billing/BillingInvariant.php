@@ -22,6 +22,11 @@ final class BillingInvariant extends LogicException
         }
         $state = self::state($error);
 
+        // 40003 leaves the outcome unknown. Retrying per client could understate collections.
+        if ($state === '40003') {
+            return false;
+        }
+
         return $state === '57014' || in_array(substr($state, 0, 2), ['22', '23', '40', '55', '58', 'P0', 'XX'], true);
     }
 

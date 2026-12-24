@@ -7,10 +7,11 @@ namespace App\Billing;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
+use RuntimeException;
 
 /**
  * Billing is due on Mondays at 08:00 in Vilnius. The scheduler asks every few
- * minutes whether that run is still owed, so an outage delays it, never skips it.
+ * minutes whether the latest run is owed. One scan covers missed weeks.
  */
 final readonly class WeeklyRun
 {
@@ -20,19 +21,21 @@ final readonly class WeeklyRun
 
     public static function dueAt(): CarbonImmutable
     {
-        $monday = CarbonImmutable::now('Europe/Vilnius')->startOfWeek(CarbonInterface::MONDAY)->setTime(8, 0);
+        $now = CarbonImmutable::now('Europe/Vilnius');
+        $monday = $now->startOfWeek(CarbonInterface::MONDAY)->setTime(8, 0);
 
-        return ($monday->isFuture() ? $monday->subWeek() : $monday)->utc();
+        return ($monday->greaterThan($now) ? $monday->subWeek() : $monday)->utc();
     }
 
     /** @return ?array The billing summary, or null when nothing is owed. */
     public function run(): ?array
     {
         // PostgreSQL releases this lock itself if the process dies.
-        if (! DB::scalar('SELECT pg_try_advisory_lock(?)', [self::LOCK])) {
+        if (! DB::scalar('SELECT pg_try_advisory_lock(?)', [self::LOCK], false)) {
             return null;
         }
 
+        $owner = DB::connection()->getPdo();
         try {
             $due = ['due_at' => self::dueAt()->toIso8601String()];
             $pending = DB::table('billing_runs')->where($due)->value('pending');
@@ -41,13 +44,22 @@ final readonly class WeeklyRun
             }
 
             // No row means the run never finished, so scan everyone. Otherwise retry
-            // only the clients that failed. Later arrivals wait for the next Monday.
+            // only the clients that failed, including any new arrivals for them.
             $summary = $this->billing->process($pending === null ? $this->candidates->scan() : $this->failed($pending));
-            DB::table('billing_runs')->upsert($due + ['pending' => json_encode(array_keys($summary['errors']))], ['due_at']);
+            // Laravel can reconnect between pages. Check ownership inside a short
+            // transaction so the checkpoint itself cannot retry on a new session.
+            DB::transaction(function () use ($owner, $due, $summary) {
+                if (DB::connection()->getPdo() !== $owner) {
+                    throw new RuntimeException('Lost the weekly billing session.');
+                }
+                DB::table('billing_runs')->upsert($due + ['pending' => json_encode(array_keys($summary['errors']))], ['due_at']);
+            });
 
             return $summary;
         } finally {
-            DB::scalar('SELECT pg_advisory_unlock(?)', [self::LOCK]);
+            if (DB::connection()->getRawPdo() === $owner) {
+                DB::scalar('SELECT pg_advisory_unlock(?)', [self::LOCK], false);
+            }
         }
     }
 

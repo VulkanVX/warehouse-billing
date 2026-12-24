@@ -24,6 +24,7 @@ final class BillingFailureTest extends TestCase
     {
         yield 'programming error' => ['type'];
         yield 'connection exception' => ['08006'];
+        yield 'unknown statement outcome' => ['40003'];
         yield 'missing table' => ['42P01'];
     }
 

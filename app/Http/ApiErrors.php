@@ -34,7 +34,7 @@ final class ApiErrors
             $state = (string) ($e->errorInfo[0] ?? $e->getCode());
             // PostgreSQL always sends its own code. HY000 means the connection was lost before it could.
             if (str_starts_with($state, '08') || str_starts_with($state, '53')
-                || in_array($state, ['7', 'HY000', '40001', '40P01', '55P03', '57014', '57P01', '57P02', '57P03'], true)) {
+                || in_array($state, ['7', 'HY000', '40001', '40003', '40P01', '55P03', '57014', '57P01', '57P02', '57P03'], true)) {
                 $status = 503;
             }
         }

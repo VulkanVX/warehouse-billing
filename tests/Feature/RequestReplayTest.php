@@ -4,11 +4,64 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use Illuminate\Database\Events\TransactionCommitting;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use PDOException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 final class RequestReplayTest extends TestCase
 {
     private const KEY = ['Idempotency-Key' => 'order-42'];
+
+    public static function lostConfirmations(): iterable
+    {
+        yield 'charge' => ['charge', 500, 200, 2];
+        yield 'top-up and settlement' => ['top-up', 0, 200, 2];
+        yield 'declined charge' => ['charge', 0, 409, 0];
+    }
+
+    #[DataProvider('lostConfirmations')]
+    public function test_key_recovers_the_committed_reply_when_commit_confirmation_is_lost(
+        string $operation, int $opening, int $status, int $entries,
+    ): void {
+        $id = $this->client($opening);
+        if ($operation === 'top-up') {
+            $this->order($id, 500);
+            $this->artisan('invoices:generate')->assertSuccessful();
+        }
+
+        // Laravel fires this just before PDO::commit(). Commit for real, then
+        // inject the lost acknowledgement before Laravel can report success.
+        $original = DB::connection();
+        Event::listen(TransactionCommitting::class, static function (TransactionCommitting $event) use ($original): void {
+            if ($event->connection === $original) {
+                $original->getPdo()->commit();
+                $lost = new PDOException('Commit acknowledgement lost');
+                $lost->errorInfo = ['08007'];
+                throw $lost;
+            }
+        });
+
+        $send = fn () => $this->postJson("/clients/$id/$operation", ['amount' => 5], self::KEY);
+        $send()->assertStatus(503)->assertJsonPath('code', 'service_unavailable');
+        DB::purge();
+
+        // Read from a new connection before retrying to prove the commit survived.
+        $receipt = DB::table('request_receipts')->sole();
+        self::assertSame($status, $receipt->status);
+        $this->assertDatabaseCount('wallet_entries', $entries);
+        $this->assertDatabaseHas('clients', ['id' => $id, 'balance_cents' => 0]);
+
+        // Change the balance so recomputing the response would be observable.
+        $this->postJson("/clients/$id/top-up", ['amount' => 5])->assertOk();
+        $replay = $send()->assertStatus($status)->assertJsonPath('balance', '0.00');
+        self::assertSame($receipt->response_body, $replay->getContent());
+        $this->assertDatabaseCount('request_receipts', 1);
+        $this->assertDatabaseCount('wallet_entries', $entries + 1);
+        $this->assertDatabaseHas('clients', ['id' => $id, 'balance_cents' => 500]);
+    }
 
     public function test_key_is_scoped_to_client_and_fingerprints_operation_and_cents(): void
     {
