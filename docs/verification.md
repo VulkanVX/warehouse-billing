@@ -2,15 +2,42 @@
 
 `sh scripts/smoke.sh` starts a separate temporary stack on a free port, checks the API and billing, runs the test suite, restarts the containers and checks that the data survived. It needs a POSIX host with Docker Compose and removes its own data afterwards.
 
+## GitHub Actions and independent CI
+
+The [workflow](../.github/workflows/test.yml) triggers on pushes, pull requests and manual dispatch. The job is restricted to public repositories and uses the standard `ubuntu-latest` runner, read-only repository access, no artifact uploads and no external caches. [GitHub describes this public runner use as free](https://docs.github.com/en/billing/concepts/product-billing/github-actions). A private fork can run the local procedure below.
+
+On 24 December 2026 the repository had Actions enabled. The earlier workflow had no push trigger and the original run was absent from the run list. [Branch run 51632205187](https://github.com/VulkanVX/warehouse-billing/actions/runs/51632205187/job/159594025780) reproduced the startup failure before checkout. GitHub's job annotation reported an account lock due to billing. There were zero executed steps. The underlying payment issue was not available via the current account permissions. No billing settings changed.
+
+Once the account owner resolves the restriction, dispatch the test workflow on the branch or use the next push. Add a hosted status badge only after a green run. A successful local run does not establish a GitHub result.
+
+### Run locally
+
+From a clean source tree, with Docker Compose v2, Linux containers, network access for image and dependency downloads, and a POSIX shell, run
+
+```sh
+sh scripts/ci.sh
+```
+
+On Windows, use a WSL terminal with Docker integration. The scripts use unique project names, loopback ports allocated by Docker and fresh databases. Keep Compose file and project overrides unset. The test scripts remove only their own temporary projects on exit. The local procedure is also the command run by Actions.
+
+1. Validate both Compose files and build the app. Wait for PostgreSQL, the migration and seeding job, then API health.
+2. Run the HTTP and billing smoke checks, standard PHPUnit suites and the three scale datasets including replay. Recreate and reseed the throwaway test database.
+3. Reconcile, restart the stack with its volumes and verify persistence, replay and reconciliation.
+4. Build a separate demo stack. Verify isolated sessions, real HTTP traces, simultaneous wallet waits, rollback on connection loss, post-commit failure and exact replay, reset and closure. Run only this stage with `sh scripts/demo-smoke.sh`.
+
+Check for exit status zero. Run [payment benchmarks](benchmark.md) separately, without competing CI work.
+
 ## What the tests cover
 
 - **One bad client never stops the rest.** 12 of 600 clients fail with each of eight database errors: overflow, duplicate, deadlock, lock, timeout, unreadable block, trigger rejection and corrupted row. The other 588 are billed, and the 12 are billed once the fault is gone.
 - **Locked records.** With 20 orders locked by another session, 981 of 1,001 clients are billed and the 20 follow later. An order insert that hasn't committed delays neither top-ups, charges nor billing.
-- **The weekly run.** A missed Monday is billed when the service returns. A finished week isn't repeated. Only failed clients are retried. An interrupted run is still owed. Summer and winter time are both checked.
-- **Payments.** Two simultaneous charges can't overspend. A failure halfway through a payment undoes all of it. If the database connection drops while saving or committing, the API answers 503 and the retry pays once. A repeated `Idempotency-Key` returns the first reply.
+- **The weekly run.** A missed Monday is billed when the service returns. A finished week isn't repeated. Only failed clients are retried. An interrupted run is still owed. Tests cover both daylight-saving transitions, missed weeks and a changed database connection between page commit and checkpoint.
+- **Payments.** Two simultaneous charges can't overspend. A failure halfway through a payment undoes all of it. A dropped connection can produce HTTP 503. RequestReplayTest commits through PDO, injects a lost confirmation, reads the saved receipt on a new connection, changes the balance and then verifies byte-for-byte keyed replay for a debit, a credit with settlement and a decline.
 - **Invoices.** An invoice with a wrong total or no orders can't be committed, and a billed order can't change.
 
-## Crash tests
+## Historical manual crash exercises
+
+These observations came with v1.0. They are separate from CI. The current procedure does not repeat the process or container failure campaign.
 
 Run by hand against the Compose stack on Linux, with PHP 8.4 and PostgreSQL 17. `billing:reconcile` found no differences after the first four.
 
@@ -24,15 +51,3 @@ Run by hand against the Compose stack on Linux, with PHP 8.4 and PostgreSQL 17. 
 | App and scheduler started before the database | The API answered 503 until the database was up, then worked normally |
 | Monday's run missing from the database | The scheduler billed it 63 seconds later without help |
 | A payment entered by hand on an unpaid invoice, then a full restart | The service started and logged a warning. 19,999 of 20,000 clients were billed. |
-
-## Billing speed
-
-Medians of five runs on the same Linux host, each with 100,000 orders. The timer covers the billing command only.
-
-| Clients | Median | Result |
-|---|---:|---|
-| 10,000 with €10 each, owing €10 | 0.962 s | 10,000 paid |
-| 10,000 with €9 each, owing €10 | 0.756 s | 10,000 open |
-| One client with 100,000 one-cent orders | 0.542 s | One €1,000 payment |
-
-Running the command again collects nothing. With one transaction per client instead of 500, the first case took about 18 seconds.

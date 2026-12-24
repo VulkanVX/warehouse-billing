@@ -2,17 +2,38 @@
 
 Customers keep a prepaid EUR balance. Once a week, a command invoices the orders that have arrived and takes the money from that balance. Built with Laravel 12, PHP 8.4 and PostgreSQL 17.
 
-## Start
+[Live demo](#live-demo) · [API quick start](#start-the-service) · [Decisions](#decisions) · [Recovery](#when-something-goes-wrong) · [Tests](#tests) · [Performance](docs/benchmark.md) · [Integration design](docs/integrations.md)
+
+## Live demo
+
+From the folder containing `compose.demo.yaml`, run this in PowerShell, Terminal or a Linux shell with Docker Compose v2 and Linux containers. The first build needs internet access to install the image dependencies.
+
+```sh
+docker compose -f compose.demo.yaml up --build --wait
+```
+
+Open **[the local playground](http://127.0.0.1:8090/)**. No separate PHP, database or API setup is needed.
+
+1. Select **Bill now**. Two invoices are paid. Mantas has €50 and an open €80 invoice.
+2. Leave Mantas and €30 selected. Choose **Add money**, then **Inspect backend**. See the request, Laravel action, SQL timings, commit and five changed records. His balance is now €0.
+3. Choose **Send again**. The saved response comes back with zero changed rows.
+4. Open **Situations** and try the first recovery example. Step through a real commit, an injected confirmation failure and a safe retry. For a race, reset the session, choose Austėja, enter 80 and select **2 charges at once**.
+
+The demo has its own disposable PostgreSQL instance. Restart resets just the current tab. To stop the demo and discard all sessions, run `docker compose -f compose.demo.yaml down`. [Demo guide and limitations](docs/demo.md)
+
+**Offline** — open [demo/index.html](demo/index.html) from the extracted folder. The 12- and 61-step tours replay recorded data. The playground simulates actions in JavaScript. No server starts.
+
+## Start the service
 
 ```sh
 docker compose up
 ```
 
-You need Docker Compose v2 with Linux containers, and nothing else. The first build takes a minute or two. The `setup` container creates the tables, adds the demo data and exits with code 0, which is expected. Then open [client 1](http://127.0.0.1:8000/clients/1). Set `BILLING_PORT` to use another port.
+This starts the original API, scheduler and persistent database. The `setup` container creates the tables, adds the demo data and exits with code 0. Then open [client 1](http://127.0.0.1:8000/clients/1). Set `BILLING_PORT` to use another port. The service has no authentication. Keep it on loopback.
 
 ## Try it
 
-In a second terminal:
+Run these examples in a second terminal using a POSIX shell.
 
 ```sh
 docker compose exec app php artisan invoices:generate
@@ -33,7 +54,7 @@ curl -s http://127.0.0.1:8000/clients/1/charge -H 'Content-Type: application/jso
 
 **Client 2 shows the main decision.** Adding €30 returns a balance of `"0.00"`, not `"80.00"`, because the top-up also pays the open €80 invoice. `settled_invoice_ids` in the response says which invoices were paid.
 
-In PowerShell, use `curl.exe` for the GET request. For the POST requests, use this form:
+In PowerShell, use `curl.exe` for the GET request and `Invoke-RestMethod` for the POST requests.
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8000/clients/2/top-up -Method Post -ContentType application/json -Body '{"amount": 30}'
@@ -41,7 +62,7 @@ Invoke-RestMethod http://127.0.0.1:8000/clients/2/top-up -Method Post -ContentTy
 
 You can also import [docs/openapi.yaml](docs/openapi.yaml) into an API client.
 
-To look around without installing anything, download the [offline demo](https://github.com/VulkanVX/warehouse-billing/releases/latest/download/warehouse-billing-demo.html). It is one HTML file that shows what each request changes in the database. It is an extra, not part of the service.
+The [original v1.0 offline demo](https://github.com/VulkanVX/warehouse-billing/releases/download/v1.0/warehouse-billing-demo.html) is also available separately.
 
 ## Decisions
 
@@ -69,7 +90,7 @@ To look around without installing anything, download the [offline demo](https://
 | Money is stored as whole cents. | Floats can't hold every cent exactly. | Amounts are converted at the API edge. |
 | Every write locks the client's row first. | Two €80 charges on a €100 balance can't both succeed. | Writes for one client wait for each other. Other clients aren't affected. |
 | Billing uses SQL instead of Eloquent. | One statement locks, adds up and links the same orders, so the total always matches the lines. | The queries depend on PostgreSQL. |
-| Billing handles 500 clients per transaction. | 10,000 clients took about 1 second instead of 18. | If a page fails, its clients are billed one by one. |
+| Billing handles up to 500 clients per transaction. | This amortizes database round trips. [Measured trade-offs](docs/benchmark.md) | A known record failure falls back to one client at a time. Unexpected failures interrupt the run. |
 | The database also enforces the rules. | Warehouse imports may not go through this code. | There are triggers to maintain. |
 | Every balance change is also written to `wallet_entries`. | `billing:reconcile` can prove each balance from its history. | One extra row per change. |
 | `Idempotency-Key` is optional on both POST routes. | If a reply is lost, sending the same key again can't move the money twice. | Stored replies are kept forever in this demo. |
@@ -78,10 +99,10 @@ To look around without installing anything, download the [offline demo](https://
 
 | Event | What happens |
 |---|---|
-| The service is down on Monday morning | Billing starts within five minutes of it coming back. |
+| The service is down on Monday morning | The next healthy five-minute check catches up to the latest due Monday. |
 | Billing or the database dies halfway | Finished pages stay, the current one rolls back, and the containers restart. The next check bills the rest. |
-| A client's records are locked or damaged | Only that client is skipped and logged. It is retried every five minutes. |
-| The database is unreachable, or the connection drops mid-payment | The API returns 503 and nothing is half saved. Billing tries again at the next check. |
+| A wallet is busy or a known data error affects a client | Billing defers busy wallets and records unresolved clients for retry. A system error can interrupt the whole run. |
+| A connection drops during payment | A 503 or missing response can follow a commit. Retry with the same client, operation, amount and key. Investigate an unkeyed write before repeating it. |
 | Records don't add up | A daily check logs them. The service keeps running for everyone else. |
 
 It can't recover from a lost disk, because this exercise has no backups. A client with damaged records needs a person to correct them.
@@ -98,13 +119,17 @@ Amounts can be JSON numbers or strings with up to two decimals. Errors are JSON 
 
 ## Tests
 
+For the complete local CI run, use `sh scripts/ci.sh` in a POSIX shell with Compose. It creates and removes two temporary stacks. [Verification and GitHub Actions status](docs/verification.md)
+
+For individual checks on a running service, use the commands below.
+
 ```sh
 docker compose exec app php artisan test
 docker compose exec app php artisan test tests/Scale
 docker compose exec app php artisan billing:reconcile
 ```
 
-Run them one after another. They use a separate `warehouse_test` database. [docs/verification.md](docs/verification.md) lists what was checked, including the crash tests.
+Run them one after another. The test suites reset `warehouse_test`. Reconciliation reads the application database.
 
 To read the code, start with `app/Billing/InvoiceBatch.php` and `app/Wallet/WalletWriter.php`. [docs/operations.md](docs/operations.md) covers the architecture, warehouse imports and resetting the demo.
 

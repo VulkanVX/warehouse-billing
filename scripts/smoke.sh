@@ -14,7 +14,7 @@ trap cleanup EXIT
 stack up -d --build --wait --wait-timeout 180 app
 stack exec -T -e SMOKE_DEMO=1 app php scripts/smoke.php
 stack exec -T app php artisan test --without-tty
-stack exec -T app php artisan test tests/Scale --without-tty
+stack exec -T app php vendor/bin/phpunit tests/Scale
 # Reset only the test DB of this throwaway project, after its schema already exists.
 stack exec -T -e APP_ENV=testing app php artisan migrate:fresh --seed --force
 stack exec -T app php artisan billing:reconcile

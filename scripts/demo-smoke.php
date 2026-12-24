@@ -1,0 +1,69 @@
+<?php
+
+declare(strict_types=1);
+
+function check(bool $ok, string $test): void
+{
+    if (! $ok) {
+        throw new RuntimeException($test);
+    }
+}
+
+function callDemo(string $path, string $id = '', ?array $input = null, int $status = 200, ?string $from = null): array|string
+{
+    $origin = 'http://127.0.0.1:8090';
+    $from ??= $origin;
+    $ctx = stream_context_create(['http' => [
+        'method' => $input === null ? 'GET' : 'POST',
+        'header' => "Origin: $from\r\nContent-Type: application/json\r\nX-Session: $id\r\n",
+        'content' => $input === null ? '' : json_encode($input),
+        'timeout' => 15,
+        'ignore_errors' => true,
+    ]]);
+    $raw = file_get_contents($origin.$path, false, $ctx);
+    check((int) explode(' ', $http_response_header[0])[1] === $status, "$path expected $status");
+    return $input === null ? $raw : json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
+}
+
+check(str_contains(callDemo('/'), 'window.DB_LIVE=true'), 'live page');
+check(! str_contains(callDemo('/offline'), 'window.DB_LIVE=true'), 'offline page');
+callDemo('/clients/1', status: 404);
+callDemo('/start', input: [], status: 403, from: 'https://example.invalid');
+callDemo('/play', input: [], status: 409);
+$a = callDemo('/start', input: [])['session'];
+$b = callDemo('/start', input: [])['session'];
+check($a !== $b, 'independent sessions');
+$play = fn (array $input) => callDemo('/play', $a, $input);
+$setup = ['do' => 'setup', 'example' => true];
+$play($setup);
+callDemo('/play', $b, $setup);
+$bill = $play(['do' => 'time', 'to' => '2027-01-04 08:00']);
+check($bill['reply']['runs'][0]['summary']['collected'] === '47.00', 'weekly command');
+check($play(['do' => 'time', 'to' => '2027-01-04 08:05'])['reply']['runs'] === [], 'completed week is closed');
+$credit = ['do' => 'http', 'method' => 'POST', 'path' => '/clients/2/top-up', 'key' => 'demo', 'body' => '{"amount":30}'];
+$play(['do' => 'fault', 'name' => 'crash', 'on' => true]);
+$broken = $play($credit);
+check($broken['reply']['http'] === 503 && $broken['state']['clients'][1]['balance_cents'] === '5000'
+    && ! $broken['state']['request_receipts'], 'injected database loss rolls back');
+$paid = $play($credit);
+check($paid['reply']['http'] === 200 && $paid['reply']['body']['balance'] === '0.00', 'credit and settlement');
+check(in_array('COMMIT', array_column($paid['trace'][0]['events'], 'label'), true), 'commit in HTTP trace');
+$again = $play($credit);
+check($paid['trace'][0]['body'] === $again['trace'][0]['body'] && $paid['state'] === $again['state'], 'exact replay');
+check(! $play(['do' => 'books'])['reply']['violations'], 'reconciliation');
+$charge = ['do' => 'http', 'method' => 'POST', 'path' => '/clients/1/charge', 'key' => 'one', 'body' => '{"amount":1}'];
+$lost = $play($charge + ['loseAck' => true]);
+check($lost['reply']['http'] === 503 && $lost['state']['clients'][0]['balance_cents'] === '6400', 'lost confirmation after commit');
+$replay = $play($charge);
+check($replay['reply']['http'] === 200 && $replay['state'] === $lost['state'], 'one debit after retry');
+$race = callDemo('/play', $b, ['do' => 'twice', 'client' => 1, 'keys' => ['a', 'b'], 'amount' => '80']);
+$statuses = array_column($race['reply']['replies'], 'http');
+sort($statuses);
+check($statuses === [200, 409] && $race['state']['clients'][0]['balance_cents'] === '2000', 'concurrent charges');
+check(str_starts_with($race['trace'][0]['events'][0]['label'], '2 PostgreSQL sessions'), 'simultaneous lock waits');
+check(empty($race['state']['invoices']) && $race['state']['clients'][1]['balance_cents'] === '5000', 'session isolation');
+check($play($setup)['state']['clients'][1]['balance_cents'] === '5000', 'reset');
+callDemo('/stop', $a, []);
+callDemo('/play', $a, $setup, 409);
+callDemo('/stop', $b, []);
+echo "Live demo, isolation, SQL traces, billing, recovery, replay and lock contention passed.\n";
