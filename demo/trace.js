@@ -62,8 +62,11 @@ const renderTrace = (() => {
         }).join('');
         const request = op.request ? `<details open><summary>Request</summary>${pre(op.request)}</details>` : '';
         const response = op.body ? `<details open><summary>${op.status >= 100 ? 'Response' : 'Output'}</summary>${pre(op.body)}</details>` : '';
+        const sql = op.events.reduce((sum,e) => sum+(e.sql ? e.ms : 0), 0);
+        const breakdown = Number.isFinite(op.kernel_ms)
+            ? `<small>HTTP round trip ${timing(op.ms)} · Laravel after boot ${timing(op.kernel_ms)} · Logged SQL ${timing(sql)}</small>` : '';
         return `<article><div class="op"><b>${esc(op.label)}</b>${status(op)}${timing(op.ms)}</div>
-            <div>${request}${events ? '<ol>'+events+'</ol>' : ''}${response}</div></article>`;
+            <div>${breakdown}${request}${events ? '<ol>'+events+'</ol>' : ''}${response}</div></article>`;
     }
 
     // Compare the scheduler's checkpoint separately. The five visible tables already have counts.
@@ -125,7 +128,7 @@ const renderTrace = (() => {
         return html;
     }
 
-    return function renderTrace(s) {
+    function renderTrace(s) {
         bar.hidden = !s || !playing() || closed || !!error;
         if (bar.hidden) {
             inspect.onclick = null;
@@ -151,14 +154,17 @@ const renderTrace = (() => {
                 total > 6 ? `<details><summary>Show row changes</summary>${changes(runs)}</details>` :
                 total ? changes(runs) : 'No visible rows changed. No new wallet entry was recorded.';
             modal(history+'Backend · '+summary, `<div class="trace">
-                <h3>${esc(label)} · ${timing(s.ms)}</h3>
+                <h3>${esc(label)}</h3>
+                <small>Server action ${timing(s.ms)} · Browser round trip ${timing(s.browserMs)} including snapshot</small>
                 <p class="lead">${esc(s.note ?? '')}</p>
                 <h3>PostgreSQL · ${summary}</h3>${diff}
                 <details class="execution" open>
                     <summary>Execution details</summary>
-                    <small>${note}</small>
+                    <small>${note} Times overlap. Do not add them together.</small>
                     ${trace.map(operation).join('')}
                 </details></div>`);
         };
-    };
+    }
+    renderTrace.operation = operation;
+    return renderTrace;
 })();

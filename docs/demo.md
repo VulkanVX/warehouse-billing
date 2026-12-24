@@ -18,7 +18,7 @@ If port 8090 is busy, set `$env:DEMO_PORT=8091` in PowerShell or `export DEMO_PO
 | Restart → Lock Mantas → Next Monday → unlock → +5 min | Ready clients commit first. The weekly checkpoint lists the skipped client. The next check processes that client. |
 | Custom… → GET → /clients/2 | Inspect the live response and the SQL for its consistent snapshot. Try POST with raw JSON `{"amount":1,"amount":2}` to see repeated keys rejected. |
 
-Back and Next inspect stored snapshots. A new action runs against the latest state. **Request** shows the request and outcome. **Inspect backend** adds the actual Laravel action, timed queries, transaction events and changed records. Expand a query to read the SQL. Placeholders remain unexpanded. For large changes the comparison lists up to six examples per table. The tables below show the full session data with paging.
+Back and Next inspect stored snapshots. A new action runs against the latest state. **Request** shows the request and outcome. **Inspect backend** adds the actual Laravel action, timed queries, transaction events and changed records. Toggle **Execution details** with a click, Enter or Space. Each query expands independently to show its SQL. Placeholders remain unexpanded. For large changes the comparison lists up to six examples per table. The tables below show the full session data with paging.
 
 ## What runs
 
@@ -26,7 +26,35 @@ Back and Next inspect stored snapshots. A new action runs against the latest sta
 - Payments use HTTP inside the demo container, through Laravel's HTTP kernel and the existing routes. Billing and reconciliation use Laravel's Artisan dispatcher. Orders, test customers and deliberate balance edits are database fixtures. They are outside the billing API.
 - Each completed action reads the session's PostgreSQL tables again. The action time covers execution on the demo server before that readback. Individual HTTP times include the internal round trip and lock waits. Query times come from Laravel's successful query events. They exclude failed statements and do not have to add up to elapsed time. The trace is diagnostic and adds overhead. Use [the benchmark](benchmark.md) for performance measurements.
 - The scheduler clock is a controlled Vilnius time. A jump asks the real weekly command once at its destination. PostgreSQL still timestamps records using its own clock. Service off pauses dispatch. Database off directs new application connections to a missing database. Lock recreates a real row lock during each action. Lose next reply hides a returned response from the simulated caller. The separate post-commit example injects an error at the application boundary. Neither reproduces packet loss on a network.
-- The large synthetic load controls remain offline. The live controller is deliberately for small fixtures and reads full snapshots. The single controller serializes control actions, while the paired charges use simultaneous HTTP workers.
+- **High load** runs 100, 1,000 or 10,000 real HTTP requests using two private workers. Larger synthetic examples remain available under **Offline tours → Simulation → High load**.
+
+## What the milliseconds mean
+
+| Label | Interval |
+|---|---|
+| Browser round trip | Calling the demo controller through reading and parsing its reply. Includes transport and snapshot readback. Excludes painting the page. |
+| Server action | Executing an action in the PHP controller after opening its observer connection. Ends before reading back the tables. This is the number beside the title. |
+| HTTP round trip | One payment or read from the controller through the private HTTP worker and back. Includes Laravel startup, database connection, waiting, execution and receiving the response. |
+| Laravel after boot | Request handling inside the worker after framework bootstrap, including route dispatch. |
+| Logged SQL | Sum of successful query events in that worker. Excludes connection setup, failed statements and commit confirmation. |
+
+These intervals overlap. A cold first request may take longer. The interactive two-charge test deliberately adds lock contention. A 503 alone does not establish whether money moved. Compare the receipt and journal before replaying.
+
+## High load and optimization decisions
+
+Select a count, then click a scenario. Each run creates a separate database with 100 wallets of €100 each. **Mixed payments** balances one-cent top-ups and charges. **Duplicate requests** sends each top-up twice concurrently with the same key. **One busy wallet** concentrates all one-cent charges on a single wallet. At 10,000 requests this spends the wallet's exact €100. Requests are sent in pairs. A request count is not a concurrency level.
+
+- Reading and keeping every version of a growing journal would repeatedly transfer the same records. The load test sends batches of 100 real HTTP calls, returns compact timing samples, running counts and one representative trace per batch, and updates one progress indicator. The browser keeps at most 10,000 numbers plus the slowest trace. The trade-off is no individual history for bulk operations. Ordinary playground actions retain full snapshots and history.
+- Both workers use the existing Laravel routes. Charges keep the wallet lock, balance update, journal entry and commit. The update and debit already share a SQL statement. Keyed requests keep their receipt in that transaction. Skipping any of this in the load test would change the work being measured.
+- The controller negotiates compression with compatible browsers to reduce repeated SQL and snapshot text in transit. Compression costs CPU and occurs outside the payment timer. PHP server flags were left unchanged. In a separate warm comparison of 80 keyed top-ups per configuration, forcing OPcache and disabling timestamp checks moved median internal HTTP latency from 9.45 to 9.35 ms. The built-in web server already cached code. The small difference did not justify changing invalidation behavior.
+- Each batch checks wallet entry and receipt counts and the balance sum. Completion also runs the reconciliation SQL. The entry count excludes opening balances. The progress control stops after the current batch, so other tabs can wait for that batch. Stopped runs are labelled partial. The temporary warehouse is discarded on exit.
+- Percentiles use the nearest rank across all internal HTTP requests, including slow calls. Active server time sums the paired dispatch intervals. Browser elapsed time includes preparation, per-batch checks and network delays. The separate [benchmark](benchmark.md) measures payments during concurrent billing. This interactive test does not run billing in the background.
+
+### Reproducing the demo measurements
+
+1. Start a fresh demo. Open **High load → 10,000 → Mixed payments**. The expected result is 10,000 distinct receipts, 10,000 payment entries and a combined €10,000 balance after reconciliation. Expand the slowest request to see the HTTP response and SQL timings. Stop after a batch to inspect a partial run without claiming full verification.
+2. To measure a single charge, start from the example customers and select Austėja. Use €0.01 and press Charge once per new intent. Inspect the browser and HTTP timings separately. Send again would measure replay. A cold first call should be reported separately from steady-state measurements.
+3. To compare PHP cache settings, run two private Compose projects on the same host. In the second copy only, add `-d opcache.enable_cli=1 -d opcache.validate_timestamps=0` to the three server commands in `demo/start.sh`. Start fresh sessions. Alternate one-cent top-ups on customer 1 with unique keys, 10 warmups followed by 80 measured per build. Compare nearest-rank percentiles and reconcile both. The single-request times include instrumentation. Host load, storage and connectivity change results.
 
 ## Isolation and cleanup
 

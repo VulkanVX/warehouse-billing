@@ -1140,6 +1140,7 @@ function buttons(){
  $('#why').disabled=running||blocked||!why;
  $('#why').title=why?'Why it works this way':'No separate decision behind this step';
  $('#technical').disabled=running||blocked;
+ if(live)$('#inspect').disabled=running||blocked;
  for(const id of ['short','walk','play','restart','stop','auto','jump'])$('#'+id).disabled=running||(blocked&&['jump','auto','stop'].includes(id));
  $('#stop').hidden=!live;
  for(const m of ['short','walk','play'])$('#'+m).setAttribute('aria-pressed',mode===m);
@@ -1219,8 +1220,8 @@ function jump(i){
  pause();pos=i;at=0;paint();
 }
 let sessionId='';
-async function rpc(path,body){
- const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Session':sessionId},body:JSON.stringify(body)});
+async function rpc(path,body,id=sessionId){
+ const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Session':id},body:JSON.stringify(body)});
  const x=await res.json();
  if(!res.ok||x.error)throw new Error(x.error||'Please restart the tour.');
  return x;
@@ -1766,8 +1767,9 @@ async function send(state,a){
 }
 // Small live fixtures always refresh from PostgreSQL, including after a failed write.
 async function ask(state,a){
+ const started=performance.now();
  const {reply,ms,state:rows,trace}=await rpc('play',{...a,example:a.clients===example});
- return {reply,ms,state:{...rows,trace}};
+ return {reply,ms,state:{...rows,trace,browserMs:performance.now()-started}};
 }
 // Many requests go in parts, so the bar can show how far they are, and Stop can end them early.
 let sending=false,halt=false;
@@ -1785,7 +1787,10 @@ async function sendMany(state,{count:n,...a}){
   }
  }finally{sending=false}
 }
-function add(entry){if(live)entry.trace=entry.state.trace;entry.time=entry.state.clock;data.play.push(entry);spare();pos=data.play.length-1;at=0}
+function add(entry){
+ if(live){entry.trace=entry.state.trace;entry.browserMs=entry.state.browserMs}
+ entry.time=entry.state.clock;data.play.push(entry);spare();pos=data.play.length-1;at=0;
+}
 // Every step keeps its rows, so you can go back. Before that fills the browser's memory, the oldest steps are dropped.
 const SPACE=1.2e9,size={clients:40,orders:40,invoices:160,request_receipts:330,wallet_entries:130}; // Bytes a row, as measured in Chrome.
 let dropped=0;
@@ -1816,7 +1821,15 @@ async function busy(work,big){
 async function begin(clients,title,note,extra={},prepare=[],crowd){
  await busy(async()=>{
   let {state,ms}=await send(null,{do:'setup',clients,crowd,billing:{day:setting.day,hour:setting.hour}});
-  for(const a of prepare)({state}=await send(state,a));
+  for(const a of prepare){
+   const next=await send(state,a);
+   if(live){
+    ms+=next.ms;
+    next.state.trace=[...state.trace,...next.state.trace];
+    next.state.browserMs+=state.browserMs;
+   }
+   state=next.state;
+  }
   loseNext=false;if(!live)data.play.length=Math.min(data.play.length,pos+1);
   add({state,ms,dbBefore:state,dbAfter:state,title,note,focus:who,command:live?'Reset session fixtures':'php artisan migrate --seed',result:{customers:state.clients.length,orders:state.orders.length},sign:['start'],...extra});
  },crowd?.customers>1000);
@@ -1983,6 +1996,7 @@ const cost={rush:1/750,repeat:3/950,wallet:1/350,flood:1/45000,monday:1/1500};
 const wait=s=>s<5?'':` About ${s<90?Math.round(s/5)*5+' s':Math.round(s/60)+' min'}.`;
 function pickLoad(){
  pause();
+ if(live)return openLiveLoad();
  const sizes=[100,1000,10000,100000,1000000],some=world().clients.length>0,used=sizeOf(world()),full=id=>id!=='monday'&&used+loadSize*(id==='flood'?size.orders:size.request_receipts+size.wallet_entries)>SPACE;
  modal('High load',`<p class="lead">${live?'Many at once, for real: PHP and PostgreSQL on this PC. Payments can be stopped early.':'Many at once. The bar beside the title shows how long it takes in your browser.'}</p><div class="sizes" role="group" aria-label="How many">${sizes.map(n=>`<button data-size="${n}" aria-pressed="${n===loadSize}">${count(n)}</button>`).join('')}</div>`+
   Object.entries(loads).map(([id,[name,text]])=>`<button class="pick" data-load="${id}" ${id==='monday'||some&&!full(id)?'':'disabled'} ${some&&full(id)?`title="This warehouse is almost full: ${count(tables.reduce((n,t)=>n+world()[t].length,0))} rows. Choose fewer, or start a new warehouse."`:''}>${chip(['load'])}<span><b>${name}</b><small>${esc(text()+(live?wait(cost[id]*loadSize):''))}</small></span></button>`).join('')+(live?'':REAL));
@@ -2050,6 +2064,7 @@ $('#situations').onclick=pickSituation;$('#setup').onclick=setUp;
 $('#db').onchange=e=>{const s=e.target.closest('select[data-order]');if(s){html.orders='';perform(s.value==='remove'?{do:'remove',order:+s.dataset.order}:change(+s.dataset.order,s.value))}};
 
 // Live inspector
+// Live load test
 if(live){
  situations.unshift({group:'Recovery',why:'key',when:'When PostgreSQL commits but the API returns 503',
   start:'Mantas needs €30 to pay his €80 invoice. The database will commit before Laravel loses confirmation.',
@@ -2066,7 +2081,7 @@ if(live){
   '<p>Choose Bill now, then Add money for Mantas. Inspect backend shows each SQL statement and the changes to the wallet.</p>'+
   '<p>Open Situations to try a lost commit confirmation. Use Restart to reset this tab’s warehouse.</p>'+
   '<p>The scheduler clock, service pause and lost replies are controlled here. Database off directs the app to an unavailable database. Crash next save terminates a real database connection. Each tab uses disposable data.</p>');
- $('#p-load').hidden=true;
+ $('#p-load').title='Run up to 10,000 real HTTP requests in a separate disposable database';
  $('#p-database').title='Make new application connections fail in this session';
  $('#p-service').title='Simulate a service pause, without stopping any containers';
  $('#p-crash').title='Terminate a PostgreSQL writer during its next save';

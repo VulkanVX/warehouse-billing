@@ -18,6 +18,7 @@ Open **[the local playground](http://127.0.0.1:8090/)**. No separate PHP, databa
 2. Leave Mantas and €30 selected. Choose **Add money**, then **Inspect backend**. See the request, Laravel action, SQL timings, commit and five changed records. His balance is now €0.
 3. Choose **Send again**. The saved response comes back with zero changed rows.
 4. Open **Situations** and try the first recovery example. Step through a real commit, an injected confirmation failure and a safe retry. For a race, reset the session, choose Austėja, enter 80 and select **2 charges at once**.
+5. Select **High load → 10,000 → Mixed payments** to measure real HTTP calls. Check the latency percentiles, reconciled totals and slowest request. This uses a separate warehouse, so your current customer and history stay intact.
 
 The demo has its own disposable PostgreSQL instance. Restart resets just the current tab. To stop the demo and discard all sessions, run `docker compose -f compose.demo.yaml down`. [Demo guide and limitations](docs/demo.md)
 

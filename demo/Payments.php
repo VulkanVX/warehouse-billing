@@ -51,6 +51,13 @@ final class Payments
             'method' => 'POST', 'path' => "/clients/{$a['client']}/charge",
             'key' => $key, 'body' => json_encode(['amount' => $a['amount']]),
         ], [$a['keys'][0], $a['keys'][1]]) : [$a];
+
+        return self::dispatch($database, $requests, $trace, $gate && $pair ? (int) $a['client'] : null);
+    }
+
+    /** One request per private worker. Only the interactive race needs the lock gate. */
+    public static function dispatch(string $database, array $requests, array &$trace, ?int $holdClient = null): array
+    {
         $pool = curl_multi_init();
         $handles = [];
         foreach ($requests as $worker => $request) {
@@ -60,11 +67,11 @@ final class Payments
 
         // Hold the wallet until both workers are waiting. Never report contention without observing it.
         $waiting = 0;
-        if ($pair && $gate) {
+        if ($holdClient !== null) {
             $pdo = DB::connection()->getPdo();
             $pdo->beginTransaction();
             try {
-                $pdo->prepare('SELECT id FROM clients WHERE id = ? FOR NO KEY UPDATE')->execute([$a['client']]);
+                $pdo->prepare('SELECT id FROM clients WHERE id = ? FOR NO KEY UPDATE')->execute([$holdClient]);
                 $deadline = hrtime(true) + 2_500_000_000;
                 do {
                     curl_multi_exec($pool, $busy);
@@ -93,13 +100,14 @@ final class Payments
             }
             $op = json_decode(file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
             unlink($file);
-            if ($pair && $gate) {
+            if ($holdClient !== null) {
                 array_unshift($op['events'], ['label' => "$waiting PostgreSQL sessions waiting at release"]);
             }
+            $op['kernel_ms'] = $op['ms'];
             $trace[] = array_replace($op, compact('body', 'request'), ['ms' => curl_getinfo($handle, CURLINFO_TOTAL_TIME) * 1000]);
             $replies[] = ['http' => $http, 'body' => json_decode($body, true, flags: JSON_THROW_ON_ERROR)];
         }
 
-        return $pair ? ['replies' => $replies] : $replies[0];
+        return count($requests) === 2 ? ['replies' => $replies] : $replies[0];
     }
 }

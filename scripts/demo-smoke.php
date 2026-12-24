@@ -63,6 +63,18 @@ check($statuses === [200, 409] && $race['state']['clients'][0]['balance_cents'] 
 check(str_starts_with($race['trace'][0]['events'][0]['label'], '2 PostgreSQL sessions'), 'simultaneous lock waits');
 check(empty($race['state']['invoices']) && $race['state']['clients'][1]['balance_cents'] === '5000', 'session isolation');
 check($play($setup)['state']['clients'][1]['balance_cents'] === '5000', 'reset');
+foreach (['mixed' => '10000.00', 'repeat' => '10000.50', 'wallet' => '9999.00'] as $kind => $balance) {
+    $load = callDemo('/start', input: ['mode' => 'load', 'kind' => $kind, 'count' => 100])['session'];
+    $part = callDemo('/load', $load, []);
+    check($part['totals']['verified'] && $part['totals']['balance'] === $balance, "load balances for $kind");
+    check($part['totals']['receipts'] === ($kind === 'repeat' ? 50 : 100), 'load deduplication');
+    check(count($part['latencies']) === 100 && ! isset($part['state']), 'bounded result');
+    check($part['sample']['status'] === 200 && $part['sample']['kernel_ms'] > 0, 'sample trace');
+    callDemo('/load', $load, [], 400);
+    callDemo('/stop', $load, []);
+}
+callDemo('/load', $a, [], 400);
+check($play(['do' => 'books'])['state']['request_receipts'] === [], 'loads leave the playground alone');
 callDemo('/stop', $a, []);
 callDemo('/play', $a, $setup, 409);
 callDemo('/stop', $b, []);
