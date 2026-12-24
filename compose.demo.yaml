@@ -1,0 +1,36 @@
+name: warehouse-demo
+services:
+  sandbox:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_USER: presenter
+      POSTGRES_DB: fixtures
+      POSTGRES_PASSWORD: local-demo-only
+    tmpfs:
+      - /var/lib/postgresql/data:size=512m
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "presenter", "-d", "fixtures"]
+      interval: 2s
+      timeout: 4s
+      retries: 45
+
+  demo:
+    build: .
+    init: true
+    command: ["sh", "demo/start.sh"]
+    environment:
+      APP_ENV: local
+      DB_HOST: sandbox
+      DB_DATABASE: fixtures
+      DB_USERNAME: presenter
+      DB_PASSWORD: local-demo-only
+    depends_on:
+      sandbox:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${DEMO_PORT:-8090}:8090"
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1:8090/') === false ? 1 : 0);"]
+      interval: 5s
+      timeout: 5s
+      retries: 12

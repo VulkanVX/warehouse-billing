@@ -1,0 +1,44 @@
+<?php
+
+declare(strict_types=1);
+
+// Private loopback worker. Only the demo controller creates these identifiers.
+use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Database\Events\TransactionCommitting;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Events\RouteMatched;
+use Illuminate\Support\Facades\Event;
+
+chdir(dirname(__DIR__));
+require 'vendor/autoload.php';
+require 'demo/Trace.php';
+
+$id = $_SERVER['HTTP_X_DEMO_DB'] ?? '';
+$trace = $_SERVER['HTTP_X_DEMO_TRACE'] ?? '';
+if (! preg_match('/\A[0-9a-f]{32}\z/', $id) || ! preg_match('/\A[0-9a-f]{32}\z/', $trace)) {
+    http_response_code(404);
+    exit;
+}
+
+$app = require 'bootstrap/app.php';
+$kernel = $app->make(Kernel::class);
+$kernel->bootstrap();
+config(['database.connections.pgsql.database' => 'demo_'.$id]);
+$log = new Trace();
+// Same fault boundary as RequestReplayTest. Only this private worker sees the switch.
+if (isset($_SERVER['HTTP_X_DEMO_LOSE_ACK'])) {
+    Event::listen(TransactionCommitting::class, function ($event) use ($log) {
+        $event->connection->getPdo()->commit();
+        $log->record('COMMIT confirmed by PDO · injected acknowledgement loss before Laravel sees success');
+        $lost = new PDOException('Demo acknowledgement lost');
+        $lost->errorInfo = ['08007'];
+        throw $lost;
+    });
+}
+Event::listen(RouteMatched::class, fn ($event) => $log->record('Laravel · '.$event->route->getActionName()));
+$request = Request::capture();
+$response = $kernel->handle($request);
+$label = $request->getMethod().' '.$request->getRequestUri();
+file_put_contents('/tmp/'.$trace, json_encode($log->finish($label, $response->getStatusCode(), ''), JSON_THROW_ON_ERROR));
+$response->send();
+$kernel->terminate($request, $response);

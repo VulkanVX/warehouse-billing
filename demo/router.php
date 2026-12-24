@@ -1,0 +1,85 @@
+<?php
+
+declare(strict_types=1);
+
+// One controller serializes demo controls. Only the private HTTP workers run in parallel.
+chdir(dirname(__DIR__));
+header('Cache-Control: no-store');
+header('X-Frame-Options: DENY');
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: no-referrer');
+
+function answer(array $body, int $status = 200): never
+{
+    header('Content-Type: application/json');
+    http_response_code($status);
+    echo json_encode($body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+$host = $_SERVER['HTTP_HOST'] ?? '';
+if (! preg_match('/\A(?:127\.0\.0\.1|localhost)(?::\d+)?\z/', $host) || getenv('DB_HOST') !== 'sandbox') {
+    answer(['error' => 'Use the local demo stack.'], 403);
+}
+$path = $_SERVER['REQUEST_URI'];
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && in_array($path, ['/', '/offline'], true)) {
+    $html = file_get_contents('demo/index.html');
+    if ($path === '/') {
+        $html = str_replace('<!-- live controller -->', '<script>window.DB_LIVE=true</script>', $html);
+        $html = str_replace('// Live inspector', file_get_contents('demo/trace.js'), $html);
+    }
+    header('Content-Type: text/html; charset=UTF-8');
+    echo $html;
+    exit;
+}
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' || ! in_array($path, ['/start', '/play', '/stop'], true)) {
+    answer(['error' => 'Unknown demo action.'], 404);
+}
+if (($_SERVER['HTTP_ORIGIN'] ?? '') !== 'http://'.$host || ($_SERVER['CONTENT_TYPE'] ?? '') !== 'application/json') {
+    answer(['error' => 'Open the demo on localhost.'], 403);
+}
+
+try {
+    $action = json_decode(file_get_contents('php://input', length: 65537), true, 12, JSON_THROW_ON_ERROR);
+    $admin = new PDO('pgsql:host=sandbox;dbname=postgres', 'presenter', getenv('DB_PASSWORD'));
+    $admin->exec('CREATE TABLE IF NOT EXISTS sessions (id text PRIMARY KEY, touched timestamptz DEFAULT now())');
+    $id = $_SERVER['HTTP_X_SESSION'] ?? '';
+    $expired = $admin->query("DELETE FROM sessions WHERE touched < now() - interval '30 minutes' RETURNING id");
+    foreach ($expired->fetchAll(PDO::FETCH_COLUMN) as $old) {
+        if (preg_match('/\A[0-9a-f]{32}\z/', $old)) {
+            $admin->exec("DROP DATABASE IF EXISTS demo_$old WITH (FORCE)");
+        }
+    }
+    if ($path === '/start') {
+        if ($admin->query('SELECT count(*) FROM sessions')->fetchColumn() >= 12) {
+            answer(['error' => 'End an open session or wait for idle sessions to expire.'], 429);
+        }
+        $id = bin2hex(random_bytes(16));
+        $admin->exec("CREATE DATABASE demo_$id TEMPLATE fixtures");
+        $admin->exec("INSERT INTO sessions(id) VALUES ('$id')");
+        answer(['session' => $id]);
+    }
+    if (! preg_match('/\A[0-9a-f]{32}\z/', $id) ||
+        ! $admin->exec("UPDATE sessions SET touched = now() WHERE id = '$id'")) {
+        answer(['error' => 'Session expired. Restart to open a fresh warehouse.'], 409);
+    }
+    if ($path === '/stop') {
+        $admin->exec("DROP DATABASE IF EXISTS demo_$id WITH (FORCE)");
+        $admin->exec("DELETE FROM sessions WHERE id = '$id'");
+        answer(['closed' => true]);
+    }
+
+    require 'vendor/autoload.php';
+    require 'demo/Trace.php';
+    require 'demo/Playground.php';
+    require 'demo/Payments.php';
+    $app = require 'bootstrap/app.php';
+    $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+    config(['database.connections.pgsql.database' => 'demo_'.$id]);
+    answer((new Playground($id))->play($action));
+} catch (InvalidArgumentException|JsonException|TypeError $e) {
+    answer(['error' => 'Invalid demo input. Restart with the example warehouse.'], 400);
+} catch (Throwable $e) {
+    error_log(get_class($e).' in '.basename($e->getFile()).':'.$e->getLine().' ('.$e->getCode().')');
+    answer(['error' => 'Demo action interrupted. Check the demo logs and restart.'], 500);
+}
