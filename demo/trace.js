@@ -20,6 +20,8 @@ const renderTrace = (() => {
         .trace li::before{content:'';position:absolute;left:-18px;top:12px;width:8px;height:8px;border-radius:50%;background:#42847a;box-shadow:0 0 0 2px white}
         .trace li time{float:right;margin-left:10px}
         #inside .trace summary,.trace .edge{padding:6px 4px}
+        .trace .execution{margin-top:12px}
+        #inside .execution > summary{font-size:13px;font-weight:700;color:var(--ink);padding:9px 4px}
         .trace .edge{font-weight:650;color:var(--teal)}
         .trace .edge.warn{color:#a44925}
         #inside .trace pre{margin:2px 0 8px;font-size:12px;max-height:34vh;overflow:auto}
@@ -152,8 +154,11 @@ const renderTrace = (() => {
                 <h3>${esc(label)} · ${timing(s.ms)}</h3>
                 <p class="lead">${esc(s.note ?? '')}</p>
                 <h3>PostgreSQL · ${summary}</h3>${diff}
-                <h3>Execution details</h3><small>${note}</small>
-                ${trace.map(operation).join('')}</div>`);
+                <details class="execution" open>
+                    <summary>Execution details</summary>
+                    <small>${note}</small>
+                    ${trace.map(operation).join('')}
+                </details></div>`);
         };
     };
 })();
