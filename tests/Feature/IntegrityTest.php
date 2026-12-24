@@ -101,7 +101,7 @@ final class IntegrityTest extends TestCase
                 $this->postJson("/clients/$id/top-up", ['amount' => 1], ['Idempotency-Key' => 'retry'])
                     ->assertStatus($status);
             }, $state);
-            $attempts = $state === '55P03' ? 1 : min(3, $failures + 1);
+            $attempts = in_array($state, ['40001', '40P01'], true) ? min(3, $failures + 1) : 1;
             self::assertSame($attempts, DB::scalar('SELECT last_value FROM retry_probe'));
             $this->assertDatabaseCount('wallet_entries', $status === 200 ? 1 : 0);
             $this->assertDatabaseCount('request_receipts', $status === 200 ? 1 : 0);
