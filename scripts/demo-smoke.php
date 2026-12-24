@@ -25,8 +25,73 @@ function callDemo(string $path, string $id = '', ?array $input = null, int $stat
     return $input === null ? $raw : json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
 }
 
+function checkWorkers(int $expected): void
+{
+    foreach ([8081, 8082, 8083, 8084] as $index => $port) {
+        $socket = @fsockopen('127.0.0.1', $port, $errno, $error, 1);
+        check(($socket !== false) === ($index < $expected), "expected $expected workers, check port $port");
+        if ($socket !== false) {
+            fclose($socket);
+        }
+    }
+}
+
+function cancelQueuedLoad(string $active, int $deadline): void
+{
+    $id = callDemo('/start', input: ['mode' => 'server-load', 'kind' => 'wallet', 'count' => 100])['session'];
+    try {
+        // The second session stays queued across a full checkpoint of the first.
+        $sent = callDemo('/progress', $active, [])['sent'];
+        do {
+            check(hrtime(true) < $deadline, 'waiting for active load to advance');
+            $queued = callDemo('/progress', $id, []);
+            check($queued['state'] === 'running' && $queued['queued'] && $queued['sent'] === 0, 'only one active load');
+            usleep(100_000);
+            $first = callDemo('/progress', $active, []);
+            check($first['state'] === 'running', 'original load remains active');
+        } while ($first['sent'] === $sent);
+
+        check(callDemo('/cancel', $id, [])['ok'] === true, 'queued cancellation accepted');
+        do {
+            check(hrtime(true) < $deadline, 'queued cancellation timed out');
+            usleep(100_000);
+            $result = callDemo('/progress', $id, []);
+        } while ($result['state'] === 'running');
+        check($result['state'] === 'stopped' && $result['sent'] === 0 && $result['total'] === 100
+            && $result['ms'] === 0 && $result['elapsed_ms'] === 0 && $result['totals'] === null
+            && $result['latencies'] === [] && $result['sample'] === null
+            && $result['worker_counts'] === [0, 0, 0, 0], 'queued cancellation processed no requests');
+    } finally {
+        callDemo('/stop', $id, []);
+    }
+    checkWorkers(4);
+}
+
+function failedLoadReleasesWorkers(): void
+{
+    $id = callDemo('/start', input: ['mode' => 'server-load', 'kind' => 'wallet', 'count' => 10000])['session'];
+    try {
+        check((bool) preg_match('/\A[0-9a-f]{32}\z/', $id), 'load session ID');
+        // This fixture never charges client 2. A missing cent must fail the next checkpoint.
+        $fixture = new PDO('pgsql:host=sandbox;dbname=demo_'.$id, 'presenter', getenv('DB_PASSWORD'));
+        $fixture->exec('UPDATE clients SET balance_cents = balance_cents - 1 WHERE id = 2');
+        unset($fixture);
+        $deadline = hrtime(true) + 30_000_000_000;
+        do {
+            check(hrtime(true) < $deadline, 'failed load timed out');
+            usleep(100_000);
+            $run = callDemo('/progress', $id, []);
+        } while ($run['state'] === 'running');
+        check($run['state'] === 'failed' && empty($run['totals']['verified']), 'reject incorrect wallet totals');
+        checkWorkers(2);
+    } finally {
+        callDemo('/stop', $id, []);
+    }
+}
+
 function serverLoad(string $kind, string $balance, bool $cancel = false): void
 {
+    checkWorkers(2);
     $count = $cancel ? 10000 : 100;
     $id = callDemo('/start', input: ['mode' => 'server-load', 'kind' => $kind, 'count' => $count])['session'];
     try {
@@ -41,6 +106,8 @@ function serverLoad(string $kind, string $balance, bool $cancel = false): void
                 usleep(100_000);
             }
             unset($observer);
+            checkWorkers(4);
+            cancelQueuedLoad($id, $deadline);
         }
         callDemo('/load', $id, [], 400);
         $sent = $ms = 0;
@@ -67,6 +134,9 @@ function serverLoad(string $kind, string $balance, bool $cancel = false): void
 
         check($cancel ? $cancelled && $run['state'] === 'stopped' && $sent < $count
             : $run['state'] === 'complete' && $sent === $count, "$kind load ended as ".$run['state']);
+        checkWorkers(2);
+        check($run['worker_counts'] === array_fill(0, 4, intdiv($sent, 4))
+            && array_sum($run['worker_counts']) === $sent, "$kind distributed evenly across four workers");
         $totals = $run['totals'];
         $expected = $kind === 'repeat' ? intdiv($sent, 2) : $sent;
         check($totals['receipts'] === $expected && $totals['entries'] === $expected
@@ -137,6 +207,7 @@ foreach (['mixed' => '10000.00', 'repeat' => '10000.50', 'wallet' => '9999.00'] 
     serverLoad($kind, $balance);
 }
 serverLoad('mixed', '10000.00', cancel: true);
+failedLoadReleasesWorkers();
 callDemo('/load', $a, [], 400);
 callDemo('/progress', $a, [], 400);
 callDemo('/cancel', $a, [], 400);

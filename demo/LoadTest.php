@@ -10,7 +10,9 @@ final class LoadTest
 {
     public static function launch(PDO $admin, string $id, int $total): void
     {
-        $progress = ['state' => 'running', 'sent' => 0, 'total' => $total, 'ms' => 0, 'elapsed_ms' => 0, 'totals' => null];
+        // Existing tabs expect "running" until a terminal result. New tabs can also show the wait.
+        $progress = ['state' => 'running', 'queued' => true, 'sent' => 0, 'total' => $total,
+            'ms' => 0, 'elapsed_ms' => 0, 'totals' => null];
         $admin->prepare('INSERT INTO load_runs (id, progress) VALUES (?, ?)')
             ->execute([$id, json_encode($progress, JSON_THROW_ON_ERROR)]);
 
@@ -40,7 +42,7 @@ final class LoadTest
     }
 
     /** One CLI process owns the cursor. A poll can miss any number of checkpoints. */
-    public static function run(PDO $admin, string $id): void
+    public static function run(PDO $admin, string $id): array
     {
         $publish = $admin->prepare('UPDATE load_runs SET progress = ?, updated_at = now()
             WHERE id = ? RETURNING cancelled');
@@ -48,15 +50,19 @@ final class LoadTest
         $ms = 0;
         $latencies = [];
         $sample = null;
+        $counts = array_fill(0, LoadWorkers::COUNT, 0);
         do {
-            $batch = self::batch($id);
+            $batch = self::batch($id, LoadWorkers::COUNT);
+            foreach ($batch['worker_counts'] as $i => $count) {
+                $counts[$i] += $count;
+            }
             $ms += $batch['ms'];
             array_push($latencies, ...$batch['latencies']);
             if ($sample === null || $batch['sample']['ms'] > $sample['ms']) {
                 $sample = $batch['sample'];
             }
             $progress = [
-                'state' => 'running', 'sent' => $batch['sent'], 'total' => $batch['total'],
+                'state' => 'running', 'sent' => $batch['sent'], 'total' => $batch['total'], 'worker_counts' => $counts,
                 'ms' => $ms, 'elapsed_ms' => (hrtime(true) - $started) / 1e6, 'totals' => $batch['totals'],
             ];
             if ($batch['totals']['verified']) {
@@ -66,15 +72,14 @@ final class LoadTest
             $publish->execute([json_encode($progress, JSON_THROW_ON_ERROR), $id]);
             $row = $publish->fetch(PDO::FETCH_ASSOC);
             if (! $row) {
-                return; // The session was closed.
+                return []; // The session was closed.
             }
         } while (! $row['cancelled']);
 
         if ($progress['state'] === 'running') {
             $progress['state'] = 'stopped';
         }
-        $progress += compact('latencies', 'sample');
-        $publish->execute([json_encode($progress, JSON_THROW_ON_ERROR), $id]);
+        return $progress + compact('latencies', 'sample');
     }
 
     public static function start(string $id, string $kind, int $count): void
@@ -104,7 +109,7 @@ final class LoadTest
             'key' => "load-$intent", 'body' => '{"amount":"0.01"}'];
     }
 
-    public static function batch(string $id): array
+    public static function batch(string $id, int $width = 2): array
     {
         if (! DB::scalar("SELECT to_regclass('demo_load') IS NOT NULL")) {
             throw new InvalidArgumentException();
@@ -119,15 +124,20 @@ final class LoadTest
         $sample = null;
         $start = hrtime(true);
         $end = min($total, $sent + 100);
-        for (; $sent < $end; $sent += 2) {
-            $trace = [];
-            Payments::dispatch($id, [
-                self::payment($run->kind, $sent),
-                self::payment($run->kind, $sent + 1),
-            ], $trace);
-            foreach ($trace as $op) {
-                if ($op['status'] !== 200) {
+        $counts = array_fill(0, $width, 0);
+        while ($sent < $end) {
+            $trace = $requests = [];
+            for ($i = 0; $i < $width && $sent < $end; ++$i) {
+                $requests[] = self::payment($run->kind, $sent++);
+            }
+            Payments::dispatch($id, $requests, $trace);
+            foreach ($trace as $i => $op) {
+                if ($op['status'] !== 200 || $op['worker'] !== $i + 1) {
                     throw new RuntimeException('Unexpected payment response.');
+                }
+                ++$counts[$i];
+                if ($run->kind === 'repeat' && $i % 2 === 1 && $op['body'] !== $trace[$i - 1]['body']) {
+                    throw new RuntimeException('Duplicate responses differ.');
                 }
                 $latencies[] = round($op['ms'], 3);
                 if ($sample === null || $sample['ms'] < $op['ms']) {
@@ -154,6 +164,6 @@ final class LoadTest
         DB::table('demo_load')->update(['sent' => $sent]);
         $totals = compact('receipts', 'entries', 'balance', 'verified');
 
-        return compact('sent', 'total', 'ms', 'latencies', 'totals', 'sample');
+        return compact('sent', 'total', 'ms', 'latencies', 'totals', 'sample') + ['worker_counts' => $counts];
     }
 }

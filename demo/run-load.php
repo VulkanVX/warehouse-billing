@@ -13,10 +13,11 @@ try {
     require 'vendor/autoload.php';
     require 'demo/Payments.php';
     require 'demo/LoadTest.php';
+    require 'demo/LoadWorkers.php';
     $app = require 'bootstrap/app.php';
     $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
     config(['database.connections.pgsql.database' => 'demo_'.$id]);
-    LoadTest::run($admin, $id);
+    LoadWorkers::run($admin, $id);
 } catch (Throwable $e) {
     // Preserve the last confirmed batch. Never mark incomplete totals as verified.
     error_log('Demo load interrupted in '.basename($e->getFile()).':'.$e->getLine().' ('.$e->getCode().')');

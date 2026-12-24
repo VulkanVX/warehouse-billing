@@ -95,11 +95,15 @@ final class Payments
         foreach ($handles as [$handle, $request, $file]) {
             $http = curl_getinfo($handle, CURLINFO_HTTP_CODE);
             $body = curl_multi_getcontent($handle);
-            if (! $http || ! is_file($file)) {
+            if (! is_file($file)) {
                 throw new RuntimeException('No reply from the private worker.');
             }
             $op = json_decode(file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
             unlink($file);
+            if (curl_errno($handle) !== 0 || ! is_string($body) || $http !== $op['status']) {
+                throw new RuntimeException('Incomplete HTTP transfer from the private worker.');
+            }
+            $op['worker'] = curl_getinfo($handle, CURLINFO_PRIMARY_PORT) - 8080;
             if ($holdClient !== null) {
                 array_unshift($op['events'], ['label' => "$waiting PostgreSQL sessions waiting at release"]);
             }
@@ -108,6 +112,6 @@ final class Payments
             $replies[] = ['http' => $http, 'body' => json_decode($body, true, flags: JSON_THROW_ON_ERROR)];
         }
 
-        return count($requests) === 2 ? ['replies' => $replies] : $replies[0];
+        return count($requests) > 1 ? ['replies' => $replies] : $replies[0];
     }
 }

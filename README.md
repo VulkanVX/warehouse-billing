@@ -18,7 +18,7 @@ Open **[the local playground](http://127.0.0.1:8090/)**. No separate PHP, databa
 2. Leave Mantas and €30 selected. Choose **Add money**, then **Inspect backend**. See the request, Laravel action, SQL timings, commit and five changed records. His balance is now €0.
 3. Choose **Send again**. The saved response comes back with zero changed rows.
 4. Open **Situations** and try the first recovery example. Step through a real commit, an injected confirmation failure and a safe retry. For a race, reset the session, choose Austėja, enter 80 and select **2 charges at once**.
-5. Select **High load → 10,000 → Mixed payments**. The server runs the test in a separate warehouse. Watch progress, compare server and browser times, then expand the slowest request for the SQL and response. The run leaves your playground intact.
+5. Select **High load → 10,000 → Mixed payments**. Two extra HTTP workers join the usual two for this run. Check for 2,500 requests per worker, compare server and browser times, then expand the slowest request for the SQL and response. The test uses a separate warehouse and releases the two extra workers when it ends.
 
 The demo has its own disposable PostgreSQL instance. Restart resets just the current tab. To stop the demo and discard all sessions, run `docker compose -f compose.demo.yaml down`. [Demo guide and limitations](docs/demo.md)
 

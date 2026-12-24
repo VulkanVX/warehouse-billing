@@ -26,7 +26,7 @@ const openLiveLoad = (() => {
     return async function openLiveLoad() {
         let size = 100;
         modal('High load · Live PostgreSQL', `<div id="live-load">
-            <p class="lead">Choose a request count and run a scenario. Each run starts with 100 wallets at €100 each in a separate database. Your playground stays unchanged.</p>
+            <p class="lead">High load uses 4 HTTP workers. Two extra workers start for the run and stop afterwards. Each run has its own 100 wallets at €100 each. Your playground stays unchanged.</p>
             <fieldset disabled>
                 <div class="line"><b>HTTP requests</b><div class="sizes" role="group" aria-label="Request count">
                 ${[100,1000,10000].map(n => `<button data-size="${n}" aria-pressed="${n === size}">${count(n)}</button>`).join('')}</div></div>
@@ -85,7 +85,8 @@ const openLiveLoad = (() => {
                     if (report.total !== size || !Number.isInteger(report.sent) || report.sent < progress.value || report.sent > size)
                         throw new Error('Unexpected progress from the load test.');
                     progress.value = report.sent;
-                    if (!stop.disabled) status.textContent = modes[kind][0]+' · '+count(report.sent)+' / '+count(size);
+                    if (!stop.disabled) status.textContent = report.queued ? 'Waiting for load workers…' :
+                        modes[kind][0]+' · '+count(report.sent)+' / '+count(size);
                     get('.elapsed').textContent = 'Active server '+clockText(report.ms)+' · Server loop '+clockText(report.elapsed_ms)
                         +' · Browser elapsed '+clockText(performance.now()-started);
                     if (report.state !== 'running') break;
@@ -102,6 +103,7 @@ const openLiveLoad = (() => {
                 const verified = done && totals.verified;
                 get('.results').innerHTML = `
                     <h3>HTTP latency · nearest rank</h3>
+                    <p class="label">${report.worker_counts.length} HTTP workers · Requests per worker ${report.worker_counts.map(count).join(' / ')}</p>
                     <div class="facts">${[50,95,99].map(p => metric('p'+p, percentile(p))).join('')}</div>
                     <p class="label">Each sample times one private HTTP request to Laravel. Active server time covers dispatch. The server loop includes checks. Browser elapsed includes database setup and the final progress check.</p>
                     <h3>PostgreSQL · <span class="${verified ? 'pass' : 'warn'}">${verified ? 'Verified and reconciled' : done ? 'Verification failed' : 'Partial run · unverified'}</span></h3>
