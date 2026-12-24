@@ -23,7 +23,7 @@ On Windows, use a WSL terminal with Docker integration. The scripts use unique p
 1. Validate both Compose files and build the app. Wait for PostgreSQL, the migration and seeding job, then API health.
 2. Run the HTTP and billing smoke checks, standard PHPUnit suites and the three scale datasets including replay. Recreate and reseed the throwaway test database.
 3. Reconcile, restart the stack with its volumes and verify persistence, replay and reconciliation.
-4. Build a separate demo stack. Verify isolated sessions, real HTTP traces, simultaneous wallet waits, rollback on connection loss, post-commit failure and exact replay, reset and closure. Exercise 100 requests in each live load mode, check the exact totals and make sure the playground stays unchanged. Run only this stage with `sh scripts/demo-smoke.sh`.
+4. Build a separate demo stack. Verify isolated sessions, real HTTP traces, simultaneous wallet waits, rollback on connection loss, post-commit failure and exact replay, reset and closure. Exercise each live load mode with both the current and legacy controls. Observe two batches of committed receipts directly in PostgreSQL before making the first progress request. Check cancellation, stable final reads, exact totals, latency samples and the slowest trace. Run only this stage with `sh scripts/demo-smoke.sh`.
 
 Check for exit status zero. Run [payment benchmarks](benchmark.md) separately, without competing CI work.
 

@@ -16,13 +16,72 @@ function callDemo(string $path, string $id = '', ?array $input = null, int $stat
     $ctx = stream_context_create(['http' => [
         'method' => $input === null ? 'GET' : 'POST',
         'header' => "Origin: $from\r\nContent-Type: application/json\r\nX-Session: $id\r\n",
-        'content' => $input === null ? '' : json_encode($input),
+        'content' => $input === null ? '' : json_encode((object) $input),
         'timeout' => 15,
         'ignore_errors' => true,
     ]]);
     $raw = file_get_contents($origin.$path, false, $ctx);
     check((int) explode(' ', $http_response_header[0])[1] === $status, "$path expected $status");
     return $input === null ? $raw : json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
+}
+
+function serverLoad(string $kind, string $balance, bool $cancel = false): void
+{
+    $count = $cancel ? 10000 : 100;
+    $id = callDemo('/start', input: ['mode' => 'server-load', 'kind' => $kind, 'count' => $count])['session'];
+    try {
+        $deadline = hrtime(true) + 45_000_000_000;
+        if ($cancel) {
+            // No browser traffic after /start. Observe committed receipts directly
+            // to prove that even the second batch does not depend on a poll.
+            check((bool) preg_match('/\A[0-9a-f]{32}\z/', $id), 'load session ID');
+            $observer = new PDO('pgsql:host=sandbox;dbname=demo_'.$id, 'presenter', getenv('DB_PASSWORD'));
+            while ($observer->query('SELECT count(*) FROM request_receipts')->fetchColumn() < 200) {
+                check(hrtime(true) < $deadline, 'load must advance independently');
+                usleep(100_000);
+            }
+            unset($observer);
+        }
+        callDemo('/load', $id, [], 400);
+        $sent = $ms = 0;
+        $cancelled = false;
+        do {
+            check(hrtime(true) < $deadline, "$kind load timed out at $sent/$count");
+            $run = callDemo('/progress', $id, []);
+            check($run['total'] === $count && $run['sent'] >= $sent && $run['sent'] <= $count
+                && $run['ms'] >= $ms && $run['elapsed_ms'] >= $run['ms'], "$kind cumulative progress");
+            $sent = $run['sent'];
+            $ms = $run['ms'];
+            if ($run['state'] !== 'running') {
+                break;
+            }
+            check(! isset($run['sample']) && ! isset($run['latencies']), 'compact progress while running');
+            // Wait for multiple batches so a last-batch-only timing report cannot pass.
+            if ($cancel && ! $cancelled && $sent >= 200) {
+                check($run['totals']['receipts'] === $sent && ! $run['totals']['verified'], 'partial progress');
+                check(callDemo('/cancel', $id, [])['ok'] === true, 'cancel accepted');
+                $cancelled = true;
+            }
+            usleep(100_000);
+        } while (true);
+
+        check($cancel ? $cancelled && $run['state'] === 'stopped' && $sent < $count
+            : $run['state'] === 'complete' && $sent === $count, "$kind load ended as ".$run['state']);
+        $totals = $run['totals'];
+        $expected = $kind === 'repeat' ? intdiv($sent, 2) : $sent;
+        check($totals['receipts'] === $expected && $totals['entries'] === $expected
+            && $totals['balance'] === $balance && $totals['verified'] === ! $cancel, "$kind load totals");
+        $times = $run['latencies'];
+        check($ms > 0 && $run['elapsed_ms'] > 0 && count($times) === $sent && min($times) > 0, 'all HTTP timings');
+        $sample = $run['sample'];
+        check($sample['status'] === 200 && $sample['kernel_ms'] > 0
+            && abs($sample['ms'] - max($times)) < 0.001
+            && in_array('COMMIT', array_column($sample['events'], 'label'), true), 'slowest HTTP trace');
+        check(callDemo('/progress', $id, []) === $run, 'polling leaves results unchanged');
+    } finally {
+        callDemo('/stop', $id, []);
+    }
+    callDemo('/progress', $id, [], 409);
 }
 
 check(str_contains(callDemo('/'), 'window.DB_LIVE=true'), 'live page');
@@ -62,9 +121,12 @@ sort($statuses);
 check($statuses === [200, 409] && $race['state']['clients'][0]['balance_cents'] === '2000', 'concurrent charges');
 check(str_starts_with($race['trace'][0]['events'][0]['label'], '2 PostgreSQL sessions'), 'simultaneous lock waits');
 check(empty($race['state']['invoices']) && $race['state']['clients'][1]['balance_cents'] === '5000', 'session isolation');
-check($play($setup)['state']['clients'][1]['balance_cents'] === '5000', 'reset');
+$reset = $play($setup)['state'];
+check($reset['clients'][1]['balance_cents'] === '5000', 'reset');
 foreach (['mixed' => '10000.00', 'repeat' => '10000.50', 'wallet' => '9999.00'] as $kind => $balance) {
     $load = callDemo('/start', input: ['mode' => 'load', 'kind' => $kind, 'count' => 100])['session'];
+    callDemo('/progress', $load, [], 400);
+    callDemo('/cancel', $load, [], 400);
     $part = callDemo('/load', $load, []);
     check($part['totals']['verified'] && $part['totals']['balance'] === $balance, "load balances for $kind");
     check($part['totals']['receipts'] === ($kind === 'repeat' ? 50 : 100), 'load deduplication');
@@ -72,10 +134,14 @@ foreach (['mixed' => '10000.00', 'repeat' => '10000.50', 'wallet' => '9999.00'] 
     check($part['sample']['status'] === 200 && $part['sample']['kernel_ms'] > 0, 'sample trace');
     callDemo('/load', $load, [], 400);
     callDemo('/stop', $load, []);
+    serverLoad($kind, $balance);
 }
+serverLoad('mixed', '10000.00', cancel: true);
 callDemo('/load', $a, [], 400);
-check($play(['do' => 'books'])['state']['request_receipts'] === [], 'loads leave the playground alone');
+callDemo('/progress', $a, [], 400);
+callDemo('/cancel', $a, [], 400);
+check($play(['do' => 'books'])['state'] === $reset, 'loads leave the playground alone');
 callDemo('/stop', $a, []);
 callDemo('/play', $a, $setup, 409);
 callDemo('/stop', $b, []);
-echo "Live demo, isolation, SQL traces, billing, recovery, replay and lock contention passed.\n";
+echo "Live demo, isolation, SQL traces, billing, recovery, replay, lock contention and load tests passed.\n";

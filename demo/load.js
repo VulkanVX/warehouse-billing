@@ -62,35 +62,48 @@ const openLiveLoad = (() => {
             progress.max = size;
             progress.value = 0;
             status.textContent = 'Preparing a private warehouse…';
-            const cancel = () => { stop.disabled = true; status.textContent = 'Stopping after this batch…'; };
+            const started = performance.now();
+            let session, cancellation, report;
+            const cancel = () => {
+                stop.disabled = true;
+                status.textContent = 'Stopping after this batch…';
+                if (!session || cancellation) return;
+                cancellation = rpc('cancel', {}, session).then(reply => {
+                    if (!reply.ok) throw new Error();
+                }).catch(() => { get('.warn').textContent = 'Cancellation could not be confirmed. Checking the server…'; });
+            };
             stop.onclick = cancel;
             dialog.addEventListener('close', cancel);
-            const started = performance.now(), samples = [];
-            let session, server = 0, slowest, totals;
             try {
-                ({session} = await rpc('start', {mode:'load', kind, count:size}));
-                while (dialog.open && panel.isConnected && !stop.disabled && samples.length < size) {
-                    const batch = await rpc('load', {}, session);
-                    if (batch.total !== size || !batch.latencies.length || batch.sent !== samples.length + batch.latencies.length)
-                        throw new Error('Incomplete payment timings. Run the scenario again.');
-                    samples.push(...batch.latencies);
-                    server += batch.ms;
-                    totals = batch.totals;
-                    if (batch.sample && (!slowest || batch.sample.ms > slowest.ms)) slowest = batch.sample;
-                    progress.value = batch.sent;
-                    if (!stop.disabled) status.textContent = modes[kind][0]+' · '+count(batch.sent)+' / '+count(size);
-                    get('.elapsed').textContent = 'Active server '+clockText(server)+' · Total elapsed '+clockText(performance.now()-started);
+                ({session} = await rpc('start', {mode:'server-load', kind, count:size}));
+                if (!session) throw new Error('Could not start the load test.');
+                if (stop.disabled || !dialog.open || !panel.isConnected) cancel();
+                // The worker dispatches payments independently. Polling only observes its progress.
+                for (;;) {
+                    report = await rpc('progress', {}, session);
+                    if (report.state === 'failed') throw new Error('The server stopped the run. Check the demo logs.');
+                    if (report.total !== size || !Number.isInteger(report.sent) || report.sent < progress.value || report.sent > size)
+                        throw new Error('Unexpected progress from the load test.');
+                    progress.value = report.sent;
+                    if (!stop.disabled) status.textContent = modes[kind][0]+' · '+count(report.sent)+' / '+count(size);
+                    get('.elapsed').textContent = 'Active server '+clockText(report.ms)+' · Server loop '+clockText(report.elapsed_ms)
+                        +' · Browser elapsed '+clockText(performance.now()-started);
+                    if (report.state !== 'running') break;
+                    await new Promise(resolve => setTimeout(resolve, 350));
                 }
-                const done = samples.length === size;
-                status.textContent = modes[kind][0]+' · '+(done ? 'Complete' : 'Stopped')+' · '+many(samples.length, 'request');
-                if (!totals) return;
+                const {state, sent, totals, latencies:samples, sample:slowest} = report;
+                const done = state === 'complete';
+                if ((done ? sent !== size : state !== 'stopped') || !Array.isArray(samples) || samples.length !== sent || (sent && !totals))
+                    throw new Error('Incomplete payment timings. Run the scenario again.');
+                status.textContent = modes[kind][0]+' · '+(done ? 'Complete' : 'Stopped')+' · '+many(sent, 'request');
+                if (!sent) return;
                 samples.sort((a,b) => a-b);
                 const percentile = p => samples[Math.ceil(samples.length*p/100)-1].toFixed(2)+' ms';
                 const verified = done && totals.verified;
                 get('.results').innerHTML = `
                     <h3>HTTP latency · nearest rank</h3>
                     <div class="facts">${[50,95,99].map(p => metric('p'+p, percentile(p))).join('')}</div>
-                    <p class="label">Each sample times a private HTTP request to Laravel. Active server time sums batch durations. Total elapsed includes database setup and browser round trips through the last batch.</p>
+                    <p class="label">Each sample times one private HTTP request to Laravel. Active server time covers dispatch. The server loop includes checks. Browser elapsed includes database setup and the final progress check.</p>
                     <h3>PostgreSQL · <span class="${verified ? 'pass' : 'warn'}">${verified ? 'Verified and reconciled' : done ? 'Verification failed' : 'Partial run · unverified'}</span></h3>
                     <div class="facts">${metric('Receipts',count(totals.receipts))}${metric('Wallet entries',count(totals.entries))}${metric('Balance','€'+totals.balance)}</div>
                     ${slowest ? `<div class="trace"><details class="execution"><summary>Slowest request · ${slowest.ms.toFixed(2)} ms</summary>${renderTrace.operation(slowest)}</details></div>` : ''}`;
@@ -101,6 +114,7 @@ const openLiveLoad = (() => {
                 stop.hidden = true;
                 dialog.removeEventListener('close', cancel);
                 if (session) {
+                    await cancellation;
                     try { await rpc('stop', {}, session); }
                     catch { get('.warn').textContent += ' Session cleanup could not be confirmed.'; }
                 }

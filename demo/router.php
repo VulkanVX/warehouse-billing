@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-// One controller serializes demo controls. Only the private HTTP workers run in parallel.
+// The controller remains available while the load runner drives the private HTTP workers.
 chdir(dirname(__DIR__));
 // Compress repeated row names and query text for browsers that support gzip.
 ob_start('ob_gzhandler');
@@ -35,7 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && in_array($path, ['/', '/offline'], t
     echo $html;
     exit;
 }
-if ($_SERVER['REQUEST_METHOD'] !== 'POST' || ! in_array($path, ['/start', '/play', '/stop', '/load'], true)) {
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' || ! in_array($path, ['/start', '/play', '/stop', '/load', '/progress', '/cancel'], true)) {
     answer(['error' => 'Unknown demo action.'], 404);
 }
 if (($_SERVER['HTTP_ORIGIN'] ?? '') !== 'http://'.$host || ($_SERVER['CONTENT_TYPE'] ?? '') !== 'application/json') {
@@ -46,6 +46,11 @@ try {
     $action = json_decode(file_get_contents('php://input', length: 65537), true, 12, JSON_THROW_ON_ERROR);
     $admin = new PDO('pgsql:host=sandbox;dbname=postgres', 'presenter', getenv('DB_PASSWORD'));
     $admin->exec('CREATE TABLE IF NOT EXISTS sessions (id text PRIMARY KEY, touched timestamptz DEFAULT now())');
+    $admin->exec('CREATE TABLE IF NOT EXISTS load_runs (
+        id text PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
+        cancelled boolean NOT NULL DEFAULT false, progress json NOT NULL,
+        updated_at timestamptz NOT NULL DEFAULT now()
+    )');
     require 'demo/LoadTest.php';
     $id = $_SERVER['HTTP_X_SESSION'] ?? '';
     $expired = $admin->query("DELETE FROM sessions WHERE touched < now() - interval '30 minutes' RETURNING id");
@@ -61,9 +66,13 @@ try {
         $id = bin2hex(random_bytes(16));
         $admin->exec("CREATE DATABASE demo_$id TEMPLATE fixtures");
         $admin->exec("INSERT INTO sessions(id) VALUES ('$id')");
-        if (($action['mode'] ?? '') === 'load') {
+        $mode = $action['mode'] ?? '';
+        if (in_array($mode, ['load', 'server-load'], true)) {
             try {
                 LoadTest::start($id, $action['kind'], $action['count']);
+                if ($mode === 'server-load') {
+                    LoadTest::launch($admin, $id, $action['count']);
+                }
             } catch (Throwable $e) {
                 $admin->exec("DROP DATABASE IF EXISTS demo_$id WITH (FORCE)");
                 $admin->exec("DELETE FROM sessions WHERE id = '$id'");
@@ -80,6 +89,20 @@ try {
         $admin->exec("DROP DATABASE IF EXISTS demo_$id WITH (FORCE)");
         $admin->exec("DELETE FROM sessions WHERE id = '$id'");
         answer(['closed' => true]);
+    }
+
+    if ($path === '/progress') {
+        answer(LoadTest::progress($admin, $id));
+    }
+    if ($path === '/cancel') {
+        if (! $admin->exec("UPDATE load_runs SET cancelled = true WHERE id = '$id'")) {
+            throw new InvalidArgumentException();
+        }
+        answer(['ok' => true]);
+    }
+    // Older, already-open tabs may still use /load. Never let them advance a server-run job.
+    if ($admin->query("SELECT 1 FROM load_runs WHERE id = '$id'")->fetchColumn()) {
+        throw new InvalidArgumentException();
     }
 
     require 'vendor/autoload.php';

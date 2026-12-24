@@ -8,6 +8,75 @@ use Illuminate\Support\Facades\DB;
 /** Runs only on a separate clone. The browser never holds the full payment history. */
 final class LoadTest
 {
+    public static function launch(PDO $admin, string $id, int $total): void
+    {
+        $progress = ['state' => 'running', 'sent' => 0, 'total' => $total, 'ms' => 0, 'elapsed_ms' => 0, 'totals' => null];
+        $admin->prepare('INSERT INTO load_runs (id, progress) VALUES (?, ?)')
+            ->execute([$id, json_encode($progress, JSON_THROW_ON_ERROR)]);
+
+        // The Linux demo container has an init process to reap this short-lived child.
+        // Only the server-generated session identifier crosses the process boundary.
+        exec('php demo/run-load.php '.escapeshellarg($id).' </dev/null >/dev/null &', $output, $status);
+        if ($status !== 0) {
+            throw new RuntimeException('Cannot start the load runner.');
+        }
+    }
+
+    public static function progress(PDO $admin, string $id): array
+    {
+        $query = $admin->prepare("SELECT progress, updated_at < now() - interval '60 seconds' AS stale
+            FROM load_runs WHERE id = ?");
+        $query->execute([$id]);
+        $row = $query->fetch(PDO::FETCH_ASSOC);
+        if (! $row) {
+            throw new InvalidArgumentException();
+        }
+        $progress = json_decode($row['progress'], true, flags: JSON_THROW_ON_ERROR);
+        if ($row['stale'] && $progress['state'] === 'running') {
+            $progress['state'] = 'failed';
+        }
+
+        return $progress;
+    }
+
+    /** One CLI process owns the cursor. A poll can miss any number of checkpoints. */
+    public static function run(PDO $admin, string $id): void
+    {
+        $publish = $admin->prepare('UPDATE load_runs SET progress = ?, updated_at = now()
+            WHERE id = ? RETURNING cancelled');
+        $started = hrtime(true);
+        $ms = 0;
+        $latencies = [];
+        $sample = null;
+        do {
+            $batch = self::batch($id);
+            $ms += $batch['ms'];
+            array_push($latencies, ...$batch['latencies']);
+            if ($sample === null || $batch['sample']['ms'] > $sample['ms']) {
+                $sample = $batch['sample'];
+            }
+            $progress = [
+                'state' => 'running', 'sent' => $batch['sent'], 'total' => $batch['total'],
+                'ms' => $ms, 'elapsed_ms' => (hrtime(true) - $started) / 1e6, 'totals' => $batch['totals'],
+            ];
+            if ($batch['totals']['verified']) {
+                $progress['state'] = 'complete';
+                break;
+            }
+            $publish->execute([json_encode($progress, JSON_THROW_ON_ERROR), $id]);
+            $row = $publish->fetch(PDO::FETCH_ASSOC);
+            if (! $row) {
+                return; // The session was closed.
+            }
+        } while (! $row['cancelled']);
+
+        if ($progress['state'] === 'running') {
+            $progress['state'] = 'stopped';
+        }
+        $progress += compact('latencies', 'sample');
+        $publish->execute([json_encode($progress, JSON_THROW_ON_ERROR), $id]);
+    }
+
     public static function start(string $id, string $kind, int $count): void
     {
         if (! in_array($kind, ['mixed', 'wallet', 'repeat'], true) || ! in_array($count, [100, 1000, 10000], true)) {
