@@ -77,7 +77,16 @@ PY
 | Original | 6,898 | 18.45 | 46.96 | 93.24 | 1,918 |
 | Candidate | 6,992 | 18.57 | 47.69 | 95.36 | 2,069 |
 
-All 40 rounds reconciled. The p99 gap was smaller in this series, while median billing was 151 ms higher. Per-round p99 ranged from 42 to 150 ms across both builds. SHA-256 prefixes for the two raw files are `e71344d02383` and `20f2981d83f5`. The alternating run and the five-round batches below saw different host load. Compare within each series. Neither design proves performance equivalence.
+All 40 rounds reconciled. The p99 gap was smaller in this series, while median billing was 151 ms higher. Per-round p99 ranged from 42 to 150 ms across both builds. SHA-256 prefixes for the two raw files are `e71344d02383` and `20f2981d83f5`.
+
+The same comparison was repeated end to end using the packaged `--compare` command. All 40 additional rounds reconciled. Median billing was nearly identical during this more stable interval. The raw file identifiers are `4fd9356d4a3a` and `fe41cc401c62`.
+
+| Repeat | Timed payments | p50 ms | p95 ms | p99 ms | Median billing ms |
+|---|---:|---:|---:|---:|---:|
+| Original | 9,598 | 7.00 | 14.01 | 43.14 | 999 |
+| Candidate | 9,552 | 7.01 | 13.97 | 42.10 | 996 |
+
+Compare within each series. The earlier spikes were real observations, and their cause remains unresolved. The repeat did not show a consistent latency regression or speedup. Host conditions were uncontrolled, so these results do not prove equivalence.
 
 ## Five-round batch comparison
 
