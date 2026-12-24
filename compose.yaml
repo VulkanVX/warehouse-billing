@@ -51,6 +51,7 @@ services:
     environment:
       <<: *env
       PHP_CLI_SERVER_WORKERS: "4"
+      BILLING_REUSE_DB: "${BILLING_REUSE_DB:-1}"
     ports:
       - "127.0.0.1:${BILLING_PORT:-8000}:8000"
     healthcheck:

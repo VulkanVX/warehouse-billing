@@ -12,6 +12,33 @@ use Tests\TestCase;
 
 final class QueryBehaviorTest extends TestCase
 {
+    public function test_top_up_skips_settlement_sql_once_this_clients_invoices_are_paid(): void
+    {
+        $id = $this->client();
+        $this->order($this->client(), 100); // Another wallet still owes money throughout.
+        foreach ([200, 100] as $cents) {
+            $this->order($id, $cents);
+            $this->artisan('invoices:generate')->assertSuccessful();
+        }
+        $oldestFirst = DB::table('invoices')->where('client_id', $id)->orderBy('id')->pluck('id')->all();
+
+        // Count only the settlement statement, independent of other request queries.
+        $settlements = 0;
+        DB::listen(static function ($query) use (&$settlements): void {
+            if (str_contains($query->sql, "'settlement'")) {
+                $settlements++;
+            }
+        });
+
+        $url = "/clients/$id/top-up";
+        $this->postJson($url, ['amount' => 3])->assertOk()
+            ->assertJsonPath('settled_invoice_ids', $oldestFirst)->assertJsonPath('balance', '0.00');
+        self::assertSame(1, $settlements);
+        $this->postJson($url, ['amount' => 1])->assertOk()
+            ->assertJsonPath('settled_invoice_ids', [])->assertJsonPath('balance', '1.00');
+        self::assertSame(1, $settlements);
+    }
+
     public function test_replay_counts_blocked_invoices_without_writes_and_never_skips_new_orders(): void
     {
         $id = $this->client(500);

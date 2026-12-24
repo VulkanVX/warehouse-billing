@@ -18,6 +18,11 @@ stack exec -T app php vendor/bin/phpunit tests/Scale
 # Reset only the test DB of this throwaway project, after its schema already exists.
 stack exec -T -e APP_ENV=testing app php artisan migrate:fresh --seed --force
 stack exec -T app php artisan billing:reconcile
+# Leave the HTTP workers running with their original sockets. Replaying a
+# committed key must still work when only PostgreSQL has restarted.
+stack restart db
+stack up -d --wait --wait-timeout 180 db
+stack exec -T -e SMOKE_DEMO=1 app php scripts/smoke.php --after-restart
 stack down
 stack up -d --wait --wait-timeout 180
 stack exec -T -e SMOKE_DEMO=1 app php scripts/smoke.php --after-restart

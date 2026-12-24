@@ -22,4 +22,4 @@ RUN mkdir -p storage/framework/cache/data storage/framework/views storage/framew
     && chmod +x artisan
 USER www-data
 EXPOSE 8000
-CMD ["php", "-d", "opcache.enable_cli=1", "-d", "opcache.validate_timestamps=0", "-S", "0.0.0.0:8000", "-t", "public", "public/index.php"]
+CMD ["sh", "docker/serve.sh"]

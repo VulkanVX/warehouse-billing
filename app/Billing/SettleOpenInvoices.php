@@ -11,6 +11,13 @@ final class SettleOpenInvoices
     /** @return array{ids: list<int>, balance: ?int} No debit leaves the posted credit unchanged. */
     public function afterCredit(int $clientId): array
     {
+        // WalletWriter has posted the credit under the client lock. Use a fresh
+        // snapshot here, after any wait for billing, and probe invoices_open
+        // before asking PostgreSQL to plan the full settlement statement.
+        if (! DB::scalar('SELECT EXISTS (SELECT FROM invoices WHERE client_id = ? AND paid_at IS NULL)', [$clientId], false)) {
+            return ['ids' => [], 'balance' => null];
+        }
+
         $result = $this->settle([$clientId], $clientId);
 
         return [
