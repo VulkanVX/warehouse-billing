@@ -12,6 +12,16 @@ The summary has `clients`, `issued`, `paid`, `open`, `failed` and `collected`. A
 
 If the whole run stops, for example because the database is gone, the output is `{"complete":false,"code":"billing_interrupted"}`. Earlier pages may have committed. The scheduler tries again within five minutes. A retry reports only its own collections.
 
+## HTTP workers and PostgreSQL
+
+The regular Compose app handles one request at a time per PHP process. Each process can retain one PostgreSQL connection for the fixed warehouse database. Budget database slots for the serving processes, including the parent that can also accept traffic, plus CLI, scheduler and administrative work. Five idle HTTP sessions were observed with `PHP_CLI_SERVER_WORKERS=4`.
+
+On each checkout [the HTTP connector](../app/Http/HttpPostgresConnector.php) rolls back any leftover transaction and runs `DISCARD ALL` outside a transaction. Laravel then reapplies its connection settings. A failed reset stops that request before any wallet mutation. No application objects, balances, receipts or transaction results are cached between requests. Every payment still locks the client and commits separately. A database outage during a write can still leave the client unsure of the outcome. Retry with the original idempotency key.
+
+The binding lives in [the HTTP entry point](../public/index.php) and requires both the built-in server and the Compose switch. CLI billing, migrations, tests and the sandbox use their own connections. Keep this optimization limited to sequential workers with a single fixed database. Disable it for multiplexed runtimes, external pooling, session-dependent extensions or a tight connection budget. In a POSIX shell, run `BILLING_REUSE_DB=0 docker compose up -d --no-deps --force-recreate app` on an existing stack. Recreate the app with the variable unset to restore the default. Drain active traffic before replacing workers.
+
+[Server startup](../docker/serve.sh) builds a private Laravel configuration snapshot inside the container after setup creates the key. It contains credentials. Keep it out of source, images, logs and support bundles. Recreate the app after changing environment variables or rotating credentials. The cache path is exported only to the server so a separate Artisan command still selects its own database. [Weekly benchmark and trade-offs](weekly-benchmark.md)
+
 ## How the weekly run recovers
 
 `billing_runs` holds one row per Monday.

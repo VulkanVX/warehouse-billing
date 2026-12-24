@@ -122,6 +122,8 @@ Amounts can be JSON numbers or strings with up to two decimals. Errors are JSON 
 
 For the complete local CI run, use `sh scripts/ci.sh` in a POSIX shell with Compose. It creates and removes two temporary stacks. [Verification and GitHub Actions status](docs/verification.md)
 
+To send **10,000 real HTTP payments during a due weekly run**, use `python3 scripts/weekly-benchmark.py ../weekly-results`. This builds the regular service with a fresh PostgreSQL volume, checks the ledger, restarts the database and verifies replay. Allow space for six million synthetic orders. [Workload, measurements and trade-offs](docs/weekly-benchmark.md)
+
 For individual checks on a running service, use the commands below.
 
 ```sh

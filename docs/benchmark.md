@@ -1,5 +1,7 @@
 # Payment latency while billing
 
+For the regular API with **10,000 payments inside one weekly run**, see [the persistent PostgreSQL benchmark](weekly-benchmark.md). The shorter test below samples payments for the duration of a manual invoice command. It remains available for comparison with the original implementation.
+
 Run from the repository root in a POSIX shell with Docker Compose v2 and Linux containers. The harness creates a separate project, builds the app, migrates PostgreSQL, runs five rounds and tears down its own volumes. It starts the app without the scheduler. The only published port is a temporary loopback port.
 
 ```sh
