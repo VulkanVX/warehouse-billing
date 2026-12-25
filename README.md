@@ -33,7 +33,9 @@ docker compose -f compose.demo.yaml down -v
 
 ## Offline demo
 
-Choose **Offline demo** or open [demo/index.html](demo/index.html) directly without Docker. **Short tour** (12 steps) and **Full tour** (61) replay recorded data. Select a number on the progress bar to jump. **Simulation** runs in JavaScript. From the file, **Live demo** shows the startup command, **Check local demo** and the link. Checks are optional. `127.0.0.1` means this computer.
+Choose **Offline demo** or open [demo/index.html](demo/index.html) directly without Docker. **Short tour** (12 steps) and **Full tour** (61) replay recorded data. Select a number on the progress bar to jump. **Simulation** runs in JavaScript.
+
+From the file, click **Live demo**. It checks `127.0.0.1:8090` on this computer and opens the live controls in the same tab when ready. Otherwise, follow the startup instructions and click **Try again**, or **Continue offline**.
 
 ## Decisions
 

@@ -12,7 +12,9 @@ The Docker command starts the controller and databases. Open the local link once
 
 The visible live page checks its session every 15 seconds while idle and on return from the offline view. This read-only check does not keep a session alive. It does not test every payment worker. **Demo unreachable** means the last check failed. Check Docker and the port. **Session expired** means the warehouse is gone or has been idle for 30 minutes. Use **Restart** to begin again. **Database off** and **Service off** in the control panel are deliberate exercises for that session.
 
-When opening the file directly, **Live demo** shows the command and link. **Check local demo** is optional. It requests only the readiness result on this computer at port 8090, without credentials or sample data. It does not start Docker or create a session. A stopped service, a different port or browser restrictions can prevent this check. Use the address matching your chosen port after Docker starts.
+Double-clicking the HTML file makes no network requests. **Live demo** checks `http://127.0.0.1:8090/ready` once, without credentials or warehouse data. If the controller identifies itself and can reach PostgreSQL, the same tab opens the locally served HTML. It creates a fresh session and sends actions to the controller. Offline changes stay separate.
+
+If the check fails or takes over four seconds, the file shows the Docker command. Choose **Try again** after startup or **Continue offline** to keep your place. The file cannot start Docker. If your browser blocks requests from local files, open [the local demo](http://127.0.0.1:8090/) directly. For a custom port, use the matching address.
 
 ## Offline walkthrough
 

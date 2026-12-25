@@ -420,8 +420,11 @@ html:has(#offline-view[open]){overflow:hidden;scrollbar-gutter:auto}
 }
 @media(max-width:570px){.brand{font-size:0;gap:0}}
 @media(max-width:374px){.brand{display:none}.switch button,#decisions{padding-inline:3px}.starts button{padding-inline:3px;gap:3px}.starts{gap:3px}}
-#check-demo{padding:8px 12px;color:#fff;background:var(--teal)}
-#availability{font-weight:600;margin:10px 0}
+#live-setup{display:grid;gap:14px;line-height:1.5}
+#live-setup .actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#live-setup button{padding:8px 12px;background:#ebf4f5}
+#live-setup #check-demo{color:#fff;background:var(--teal)}
+#live-setup a{color:var(--blue)}
 </style></head>
 <body>
 <div class="page-head"><header><div class="wrap bar">
@@ -493,7 +496,7 @@ const data={"sha":"6bf9de7e2daa10d0bd7621e99304f36cce3c2bc0a77b5b7663c6d0f36c647
           "what": "Live demo connects automatically to the private Laravel workers and a disposable PostgreSQL warehouse through the local controller. Offline demo keeps the two recorded tours and the JavaScript simulation separate. Switching back resumes the live session while it is active.",
           "why": "A reviewer can explore without installing anything, then verify the same payment rules against a real database.",
           "instead": "A simulation alone cannot demonstrate SQL locks or commits. Separate interfaces would make the two versions harder to compare.",
-          "trade": "The offline view loads once on the first switch. It preserves both histories without copying live data to the simulation. Idle warehouses expire after 30 minutes. The standalone file stays offline until you choose to check or open the local demo. Offline timings describe browser work. Recorded tests, source and tour data belong to v1.0.",
+          "trade": "The offline view loads once on the first switch. It preserves both histories without copying live data to the simulation. Idle warehouses expire after 30 minutes. The standalone file stays offline until you select Live demo. Offline timings describe browser work. Recorded tests, source and tour data belong to v1.0.",
           "steps": [],
           "related": [
             "deploy",
@@ -505,7 +508,7 @@ const data={"sha":"6bf9de7e2daa10d0bd7621e99304f36cce3c2bc0a77b5b7663c6d0f36c647
         {
           "key": "deploy",
           "when": "One command on a local machine",
-          "what": "Run docker compose -f compose.demo.yaml up --build --wait and open http://127.0.0.1:8090/. Only the local controller has a published demo port.",
+          "what": "Run docker compose -f compose.demo.yaml up --build --wait. In the standalone HTML, Live demo checks the local controller and opens it in this tab when ready. If the check fails, the file shows the command and a retry button.",
           "why": "Compose provides PHP and PostgreSQL together. The unauthenticated API, test controls and database stay private to the demo.",
           "instead": "A public demo would need access controls, resource limits and a hosting budget. Manual installation adds setup differences.",
           "trade": "Docker needs Linux containers, network access on the first build and several GiB free for the full workload. Remove the demo and its volume with docker compose -f compose.demo.yaml down -v.",
@@ -3158,27 +3161,32 @@ if(live){
  document.addEventListener('visibilitychange',checkConnection);
 }else{
  $('#offline-demo').onclick=()=>modal('Offline demo','<p>Short tour and Full tour replay recorded steps. Simulation runs in this browser. These activities never change the live warehouse.</p>');
- $('#live-demo').onclick=()=>{
+ $('#live-demo').onclick=async function openLiveDemo(){
   pause();
   const view=window.frameElement?.closest('#offline-view');
   if(view)return view.close();
   if(location.pathname==='/offline'&&/^https?:$/.test(location.protocol))return location.assign('/');
-  modal('Start the live demo','<p>This HTML file runs offline. Live payments need the local Docker demo. Start Docker and run this command in the extracted <b>warehouse-billing</b> folder.</p>'+
+  const home='http://127.0.0.1:8090/';
+  modal('Live demo','<p id="availability" role="status">Checking the local demo on this computer…</p>');
+  const pending=$('#availability');
+  let ready=false;
+  try{
+   const res=await fetch(home+'ready',{credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(4000)});
+   ready=res.ok&&(await res.json()).demo==='warehouse-billing';
+  }catch{ /* A stopped service and a blocked file-origin request both need the manual steps. */ }
+  // A dismissed check must never navigate away from an offline activity or a newer retry.
+  if(!pending.isConnected||!$('#dialog').open)return;
+  if(ready){closeDialog();return location.assign(home)}
+  modal('Start the live demo','<div id="live-setup">'+
+   '<p role="status"><b>Could not reach the local demo.</b> The tours and simulation are still available offline.</p>'+
+   '<p>Start Docker. Open a terminal in the extracted <b>warehouse-billing</b> folder and run</p>'+
    pre('docker compose -f compose.demo.yaml up --build --wait')+
-   '<p>127.0.0.1 means this computer. No login or database settings are needed. Wait for Docker to finish before opening the link.</p>'+
-   '<button id="check-demo">Check local demo</button><p id="availability" role="status">Not checked</p>'+
-   '<a href="http://127.0.0.1:8090/" target="_blank" rel="noopener noreferrer">Open the live demo at 127.0.0.1:8090 ↗</a>');
-  const check=$('#check-demo'),message=$('#availability');
-  check.onclick=async()=>{
-   check.disabled=true;message.textContent='Checking this computer…';
-   try{
-    const res=await fetch('http://127.0.0.1:8090/ready',{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(4000)});
-    if(!res.ok||(await res.json()).demo!=='warehouse-billing')throw new Error();
-    message.textContent='Ready · The local demo and PostgreSQL are reachable.';
-   }catch{
-    message.textContent='Could not reach the demo. Check that Docker has started, or continue offline. Some browsers block checks from files.';
-   }finally{check.disabled=false}
-  };
+   '<p>When the command finishes, select <b>Try again</b>. No login or database settings are needed.</p>'+
+   '<div class="actions"><button id="check-demo">Try again</button><button id="stay-offline">Continue offline</button></div>'+
+   '<p class="lead">If your browser blocks local checks, open <a href="'+home+'">127.0.0.1:8090</a> directly after startup.</p></div>');
+  $('#check-demo').onclick=openLiveDemo;
+  $('#stay-offline').onclick=closeDialog;
+  $('#check-demo').focus();
  };
 }
 restart(live?'play':'short').then(()=>{if(location.hash==='#decisions')decisions()});
