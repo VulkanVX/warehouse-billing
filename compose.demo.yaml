@@ -2,6 +2,7 @@ name: warehouse-demo
 services:
   sandbox:
     image: postgres:17-bookworm
+    networks: [playground]
     environment:
       POSTGRES_USER: presenter
       POSTGRES_DB: fixtures
@@ -17,6 +18,7 @@ services:
   # One disk-backed instance exclusively for the large weekly fixture. No host port.
   weekly-db:
     image: postgres:17-bookworm
+    networks: [playground]
     environment:
       POSTGRES_USER: presenter
       POSTGRES_DB: postgres
@@ -30,6 +32,7 @@ services:
       retries: 45
 
   demo:
+    networks: [playground]
     build:
       context: .
       target: playground
@@ -49,10 +52,13 @@ services:
     ports:
       - "127.0.0.1:${DEMO_PORT:-8090}:8090"
     healthcheck:
-      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1:8090/') === false ? 1 : 0);"]
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1:8090/ready') === false ? 1 : 0);"]
       interval: 5s
       timeout: 5s
       retries: 12
 
 volumes:
   weekly_data:
+
+networks:
+  playground:

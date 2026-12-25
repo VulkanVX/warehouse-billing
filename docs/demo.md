@@ -2,13 +2,31 @@
 
 ## Start
 
-In the extracted repository, with Docker running in Linux container mode, run `docker compose -f compose.demo.yaml up --build --wait`. Open [127.0.0.1:8090](http://127.0.0.1:8090/). The first build uses the same Dockerfile and Composer lock as the service. There are no provider accounts, API tokens or separate local PHP installations to configure.
+On [GitHub](https://github.com/VulkanVX/warehouse-billing), choose **Code → Download ZIP** and extract it, or run `git clone https://github.com/VulkanVX/warehouse-billing.git`. Open a terminal in the folder containing [compose.yaml](../compose.yaml). Use Docker with Linux containers and Compose **2.20.0 or later** for `include`. Check with `docker compose version`.
 
-If port 8090 is busy, set `$env:DEMO_PORT=8091` in PowerShell or `export DEMO_PORT=8091` in a POSIX shell before starting. Use that port in the URL. For startup issues, run `docker compose -f compose.demo.yaml logs --tail 60`.
+```sh
+docker compose up
+```
+
+Keep the terminal open. The first build downloads dependencies. Open or refresh [the demo](http://127.0.0.1:8090/) once the containers start. The [regular API](http://127.0.0.1:8000/clients/1) and scheduler start alongside the demo. In a second terminal in the same folder, use `docker compose ps` to check readiness or `docker compose logs --tail 60` for startup errors. A successful `setup` exits with code 0.
+
+## Startup options
+
+| What you need | Command from the project folder | What runs |
+|---|---|---|
+| Both interfaces | `docker compose up` | Persistent service on 8000 and disposable playground on 8090 |
+| Regular service only | `docker compose up app scheduler` | API, scheduler, setup and regular PostgreSQL |
+| Standalone demo | `docker compose -f compose.demo.yaml up --build --wait` | The original demo-only project, detached on 8090 with its own databases |
+
+Choose one launch mode from a stopped project. The combined launch keeps three extra containers running even when the demo is idle. The six-million-order fixture and four weekly payment workers start on demand.
+
+The standalone demo uses a different Compose project. If an earlier standalone demo occupies port 8090, run `docker compose -f compose.demo.yaml down` from its source folder before starting the combined project. To switch the other way, stop the combined project with **Ctrl+C** and `docker compose down`.
+
+If another application uses port 8090, set `$env:DEMO_PORT=8091` in PowerShell or `export DEMO_PORT=8091` in a POSIX shell before startup. Then open [port 8091](http://127.0.0.1:8091/) directly. Use `BILLING_PORT` to change the regular API port.
 
 ## Connection status
 
-The Docker command starts the controller and databases. Open the local link once Compose finishes. The live page creates a disposable warehouse automatically. There is no address field, account or database password to fill in. **Live · PostgreSQL** (green dot on a phone) means the local demo session is connected. The controller runs billing commands and sends payment requests to private Laravel workers. The regular service on port 8000 runs separately, with its own data.
+The live page creates a disposable warehouse automatically. **Live · PostgreSQL** (green dot on a phone) means the local demo session is connected. The controller runs billing commands and sends payment requests to private Laravel workers. It needs no credentials and never calls the regular API on port 8000.
 
 The visible live page checks its session every 15 seconds while idle and on return from the offline view. This read-only check does not keep a session alive. It does not test every payment worker. **Demo unreachable** means the last check failed. Check Docker and the port. **Session expired** means the warehouse is gone or has been idle for 30 minutes. Use **Restart** to begin again. **Database off** and **Service off** in the control panel are deliberate exercises for that session.
 
@@ -18,7 +36,9 @@ If the check fails or takes over four seconds, the file shows the Docker command
 
 ## Offline walkthrough
 
-Open [demo/index.html](../demo/index.html) from the extracted project or choose **Offline demo** in the [live demo](http://127.0.0.1:8090/). **Short tour** and **Full tour** replay 12 and 61 recorded steps. The numbered bar tracks your step. Select a number to jump or click a table row to highlight its changes. **Next** walks through the parts of a step before moving on. **Simulation** runs a local JavaScript model. Choose **Decisions** in the header to explore the rules or read the [decision guide](decisions.md). The [original v1.0 HTML](https://github.com/VulkanVX/warehouse-billing/releases/download/v1.0/warehouse-billing-demo.html) is also available separately.
+Choose **Offline demo** in the [live demo](http://127.0.0.1:8090/), open [demo/index.html](../demo/index.html) from the extracted project or [download the single HTML file](https://github.com/VulkanVX/warehouse-billing/releases/latest/download/warehouse-billing-demo.html). Opening the file offline needs no Docker. Live execution requires the [source project and local containers](#start).
+
+**Short tour** and **Full tour** replay 12 and 61 recorded steps. Select a number on the progress bar to jump or click a table row to highlight its changes. **Next** walks through the parts of a step before moving on. **Simulation** runs a local JavaScript model. Choose **Decisions** in the header to explore the rules or read the [decision guide](decisions.md).
 
 ## Decisions and Why
 
@@ -107,8 +127,12 @@ Other runs wait using a PostgreSQL advisory lock in the demo maintenance databas
 
 ## Isolation and cleanup
 
-Only the controller port is mapped, on IPv4 loopback. The PHP API listens on loopback **inside** that container. Neither PostgreSQL instance has a published port. The demo has its own Compose project. It never uses the regular service's volumes. No Docker socket or production connection settings are needed.
+The combined project publishes the demo controller on IPv4 loopback port 8090 and the regular API on loopback port 8000. The regular service and demo use separate Docker networks and separate PostgreSQL instances. The demo has one temporary playground instance and one disk-backed weekly instance. None of the three databases publishes a port. The demo's private PHP workers listen only inside its container. Demo resets leave regular wallets, receipts and the application key intact.
 
 Each playground tab receives a random in-memory session identifier and a separate database cloned from a migrated template. The controller checks host, origin and JSON media type. **Restart** replaces this tab's database. **End session** drops it. The limit is **12 active sessions**, including queued and running load tests. A tab with an active load uses two slots. Idle sessions expire after 30 minutes on the next action. Closing a tab requests cleanup, which can be missed if the browser exits abruptly.
 
-The playground and short scenarios use temporary storage. The weekly database is dropped on completion, failure or cancellation. If the demo container is killed, the next weekly run removes abandoned weekly fixtures. The dedicated volume can retain PostgreSQL files and write-ahead logs until removed. Use `docker compose -f compose.demo.yaml down -v` to stop this demo and remove its volume. Keep the demo on a trusted local machine with fictitious data. It has no user authentication and intentionally permits fault injection. A public deployment would need separate access controls, resource limits and a hosting budget. No hosted service is provisioned.
+The weekly database is dropped on completion, failure or cancellation. If the demo container is killed, the next weekly run removes abandoned weekly fixtures. The dedicated volume can retain PostgreSQL files and write-ahead logs.
+
+Press **Ctrl+C** in the foreground terminal, then run `docker compose down`. This preserves named volumes, including the regular database and application key. Playground sessions are temporary. If you launched the [standalone demo](#startup-options), use `docker compose -f compose.demo.yaml down` instead.
+
+Keep both interfaces on a trusted local machine with fictitious data. They have no user authentication and the demo intentionally permits fault injection. No hosted service is provisioned.

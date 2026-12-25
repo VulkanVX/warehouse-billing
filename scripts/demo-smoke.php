@@ -260,6 +260,7 @@ check(json_decode(callDemo('/ready'), true) === ['demo' => 'warehouse-billing'],
 $offline = callDemo('/offline');
 check(str_contains($live, 'window.DB_LIVE=true'), 'live page');
 check(! str_contains($offline, 'window.DB_LIVE=true'), 'offline page');
+check(str_contains($offline, "pre('docker compose up')"), 'standalone setup uses the default Compose command');
 foreach ([$live, $offline] as $page) {
     check(str_contains($page, 'id="offline-demo"') && str_contains($page, 'id="live-demo"'), 'both demo modes');
     check(str_contains($page, 'id="tour-progress"'), 'recorded tour progress');

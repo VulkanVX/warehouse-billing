@@ -24,6 +24,6 @@ stack restart db
 stack up -d --wait --wait-timeout 180 db
 stack exec -T -e SMOKE_DEMO=1 app php scripts/smoke.php --after-restart
 stack down
-stack up -d --wait --wait-timeout 180
+stack up -d --wait --wait-timeout 180 app scheduler
 stack exec -T -e SMOKE_DEMO=1 app php scripts/smoke.php --after-restart
 stack exec -T app php artisan billing:reconcile

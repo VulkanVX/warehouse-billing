@@ -6,7 +6,7 @@ To see this workload in a browser, start the [live weekly demonstration](demo.md
 
 ## Run locally
 
-Use Python 3.9+ with Docker Compose v2 and Linux containers. No Python packages are needed. From the extracted source directory, run the following command with a **new output directory** outside the build context.
+Use Python 3.9+ with Docker Compose 2.20 or later and Linux containers. No Python packages are needed. From the extracted source directory, run the following command with a **new output directory** outside the build context.
 
 ```sh
 python3 scripts/weekly-benchmark.py ../weekly-results

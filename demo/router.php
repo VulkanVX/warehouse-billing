@@ -31,7 +31,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && $path === '/ready') {
         header('Access-Control-Allow-Origin: null');
     }
     try {
-        $probe = new PDO('pgsql:host=sandbox;dbname=fixtures;connect_timeout=2', 'presenter', getenv('DB_PASSWORD'));
+        // Bound the connection wait on the single controller while PostgreSQL starts or is paused.
+        $probe = new PDO('pgsql:host=sandbox;dbname=fixtures', 'presenter', getenv('DB_PASSWORD'), [
+            PDO::ATTR_TIMEOUT => 2,
+        ]);
         $probe->query('SELECT 1 FROM clients LIMIT 1');
         answer(['demo' => 'warehouse-billing']);
     } catch (Throwable) {
@@ -61,7 +64,8 @@ if (($_SERVER['HTTP_ORIGIN'] ?? '') !== 'http://'.$host || ($_SERVER['CONTENT_TY
 
 try {
     $action = json_decode(file_get_contents('php://input', length: 65537), true, 12, JSON_THROW_ON_ERROR);
-    $admin = new PDO('pgsql:host=sandbox;dbname=postgres', 'presenter', getenv('DB_PASSWORD'));
+    $admin = new PDO('pgsql:host=sandbox;dbname=postgres', 'presenter', getenv('DB_PASSWORD'),
+        $path === '/status' ? [PDO::ATTR_TIMEOUT => 2] : []);
     $id = $_SERVER['HTTP_X_SESSION'] ?? '';
     if ($path === '/status') {
         // A visible idle tab must not extend the session or trigger cleanup.

@@ -508,10 +508,10 @@ const data={"sha":"6bf9de7e2daa10d0bd7621e99304f36cce3c2bc0a77b5b7663c6d0f36c647
         {
           "key": "deploy",
           "when": "One command on a local machine",
-          "what": "Run docker compose -f compose.demo.yaml up --build --wait. In the standalone HTML, Live demo checks the local controller and opens it in this tab when ready. If the check fails, the file shows the command and a retry button.",
-          "why": "Compose provides PHP and PostgreSQL together. The unauthenticated API, test controls and database stay private to the demo.",
-          "instead": "A public demo would need access controls, resource limits and a hosting budget. Manual installation adds setup differences.",
-          "trade": "Docker needs Linux containers, network access on the first build and several GiB free for the full workload. Remove the demo and its volume with docker compose -f compose.demo.yaml down -v.",
+          "what": "Run docker compose up and leave the terminal open. The regular API and scheduler use a persistent database on their own network. Live demo opens the local controller on port 8090, with its own PostgreSQL databases for the playground and the weekly load test.",
+          "why": "One command starts both interfaces. Separate networks and storage keep demo resets, simulated failures and payment tests away from the regular API on port 8000.",
+          "instead": "Starting two projects separately adds a setup step. Sharing a database could let demo activity affect regular wallets.",
+          "trade": "The demo adds three containers. The large fixture loads only on demand. Run docker compose up app scheduler for the regular service alone. Use Ctrl+C and docker compose down to stop while keeping the regular data.",
           "steps": [],
           "related": [
             "session",
@@ -1032,7 +1032,7 @@ const data={"sha":"6bf9de7e2daa10d0bd7621e99304f36cce3c2bc0a77b5b7663c6d0f36c647
           "what": "Short tests use temporary storage. The full weekly workload uses a dedicated disk-backed PostgreSQL 17 volume with synchronous commit, fsync and full-page writes enabled.",
           "why": "Durable commits and write-ahead logging are part of the cost of processing payments.",
           "instead": "Memory-only storage or relaxed durability could omit that work from the measurement.",
-          "trade": "The runner drops the weekly database afterwards. The volume retains PostgreSQL files until docker compose -f compose.demo.yaml down -v removes it. Only the standalone benchmark restarts PostgreSQL.",
+          "trade": "The runner drops the weekly database afterwards. The dedicated weekly_data volume can retain PostgreSQL files and write-ahead logs. Removing all volumes would also erase regular billing data. Only the standalone benchmark restarts PostgreSQL.",
           "steps": [],
           "related": [
             "weeklyload",
@@ -3179,9 +3179,10 @@ if(live){
   if(ready){closeDialog();return location.assign(home)}
   modal('Start the live demo','<div id="live-setup">'+
    '<p role="status"><b>Could not reach the local demo.</b> The tours and simulation are still available offline.</p>'+
-   '<p>Start Docker. Open a terminal in the extracted <b>warehouse-billing</b> folder and run</p>'+
-   pre('docker compose -f compose.demo.yaml up --build --wait')+
-   '<p>When the command finishes, select <b>Try again</b>. No login or database settings are needed.</p>'+
+   '<p>Start Docker with Linux containers and Compose 2.20 or later. In the <a href="https://github.com/VulkanVX/warehouse-billing" target="_blank" rel="noopener noreferrer">GitHub repository</a>, choose <b>Code → Download ZIP</b> and extract it.</p>'+
+   '<p>Open a terminal in the folder containing <b>compose.yaml</b> and run</p>'+
+   pre('docker compose up')+
+   '<p><b>Leave the terminal open.</b> Once the containers start, select <b>Try again</b>. The demo on port 8090 and the regular API on port 8000 use separate databases.</p>'+
    '<div class="actions"><button id="check-demo">Try again</button><button id="stay-offline">Continue offline</button></div>'+
    '<p class="lead">If your browser blocks local checks, open <a href="'+home+'">127.0.0.1:8090</a> directly after startup.</p></div>');
   $('#check-demo').onclick=openLiveDemo;
