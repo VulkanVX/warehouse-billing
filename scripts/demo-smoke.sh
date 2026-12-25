@@ -14,7 +14,14 @@ stack up -d --build --wait --wait-timeout 180
 stack exec -T app php artisan invoices:generate --json
 account() { stack exec -T app php -r 'readfile("http://127.0.0.1:8000/clients/2") || exit(1);'; }
 before=$(account)
+probe() {
+    stack exec -T gateway wget -qO- "http://127.0.0.1:8090/$1ready?stack=1" |
+        grep -Fq "\"stack\":\"$2\""
+}
+probe '' traditional
+probe 'tpe/' optimized
 stack exec -T -e WEEKLY_FULL="${WEEKLY_FULL:-0}" demo php scripts/demo-smoke.php
+stack exec -T -e WEEKLY_FULL="${WEEKLY_FULL:-0}" tpe-demo php scripts/demo-smoke.php
 after=$(account)
 if [ "$before" != "$after" ]; then
     echo "Demo actions changed the regular API account." >&2

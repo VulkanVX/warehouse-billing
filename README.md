@@ -2,25 +2,25 @@
 
 Each week, the service invoices orders that have arrived and collects payment from each customer's prepaid EUR wallet. A top-up can settle an open invoice immediately. Built with Laravel 12, PHP 8.4 and PostgreSQL 17.
 
-[Live demo](#live-demo) · [Offline demo](#offline-demo) · [Decisions](#decisions) · [API](#start-the-service) · [Stop](#stop) · [Tests](#tests) · [Performance](docs/weekly-benchmark.md) · [Integrations](docs/integrations.md)
+[Live demo](#live-demo) · [Offline demo](#offline-demo) · [What is TPE?](#what-is-tpe) · [Decisions](#decisions) · [API](#start-the-service) · [Stop](#stop) · [Tests](#tests)
 
 **[CI status](docs/verification.md#github-actions-and-independent-ci)** · An account-level restriction blocked GitHub Actions before checkout. All 181 tests passed locally with `sh scripts/ci.sh`.
 
 ## Live demo
 
-1. Get the [latest source on GitHub](https://github.com/VulkanVX/warehouse-billing) with **Code → Download ZIP** and extract it, or run `git clone https://github.com/VulkanVX/warehouse-billing.git`.
-2. Start Docker with Linux containers. Check `docker compose version` for **2.20.0 or later**. The project uses Compose `include`.
-3. Open PowerShell or a terminal **in the folder containing `compose.yaml`** and run
+1. [Download the project ZIP](https://github.com/VulkanVX/warehouse-billing/archive/refs/heads/main.zip) and extract it.
+2. Start Docker with Linux containers and Compose **2.20.0 or later**.
+3. Open a terminal in the folder containing `compose.yaml` and run
 
 ```sh
 docker compose up
 ```
 
-**Leave this terminal open.** The first build downloads dependencies. Once the containers start, click **Live demo** in the [downloaded HTML](https://github.com/VulkanVX/warehouse-billing/releases/latest/download/warehouse-billing-demo.html) or open **[127.0.0.1:8090](http://127.0.0.1:8090/)**. **Live · PostgreSQL** confirms the connection. No local PHP installation, credentials or paid services are required.
+**Leave the terminal open.** The first build downloads dependencies. When the containers are ready, open [Traditional](http://127.0.0.1:8090/) (blue) or [TPE · Optimized](http://127.0.0.1:8090/tpe/) (purple). You can also choose either button in the [downloaded HTML](https://github.com/VulkanVX/warehouse-billing/releases/latest/download/warehouse-billing-demo.html) on the same computer. Look for a check mark and **Live · PostgreSQL**.
 
-**The live demo runs the same Laravel payment and billing code as the [regular service](http://127.0.0.1:8000/clients/1).** Open the HTML on the computer running Docker. Port 8090 uses private Laravel workers and isolated PostgreSQL data, so it works independently of port 8000. Resetting the demo leaves the regular wallets untouched. [How it works](docs/demo.md#what-runs)
+Both demos run the service’s Laravel payment and billing code against separate PostgreSQL databases. Switching starts a fresh warehouse. If the active stack goes offline, the page opens the other stack or a fresh simulation. It never replays interrupted payments.
 
-Switch between **Offline demo** and **Live demo** in the header. Returning resumes the same warehouse while the session is active. Idle sessions expire after 30 minutes. Use **Restart** for fresh data. [Startup options and port conflicts](docs/demo.md#startup-options)
+[Upgrading an existing installation or resolving a port conflict](docs/demo.md#startup-options) · [How isolation works](docs/demo.md#what-runs)
 
 | Try this | Check the result |
 |---|---|
@@ -29,13 +29,19 @@ Switch between **Offline demo** and **Live demo** in the header. Returning resum
 | **Send again** | The saved reply returns with zero changed rows. |
 | **Restart** → Austėja → enter 80 → **2 charges at once** | One 200, one 409 and €20 left. |
 
-For a lost commit confirmation, open **Situations** and choose the first recovery example. The large workload starts only when you choose **High load → Weekly billing · 10,000 payments**. Allow several minutes and several GiB for six million orders. [Walkthrough and expected totals](docs/demo.md)
+For a lost commit confirmation, open **Situations** and choose the first recovery example. **High load → Weekly billing · 10,000 payments** loads six million orders on demand. Allow several minutes and several GiB. Compare one stack at a time. [Walkthrough and expected totals](docs/demo.md)
 
 ## Offline demo
 
-Choose **Offline demo** or open [demo/index.html](demo/index.html) from the extracted folder. **Short tour** (12 steps) and **Full tour** (61) replay recorded data. Select a numbered action icon to jump. **Simulation** runs in JavaScript. Both work offline without Docker.
+[Download the single HTML file](https://github.com/VulkanVX/warehouse-billing/releases/latest/download/warehouse-billing-demo.html) or open `demo/index.html` from the ZIP. **Short tour** (12 steps) and **Full tour** (61) replay recorded data. **Simulation** runs in JavaScript. All three work offline without Docker.
 
-From the file, click **Live demo**. It checks `127.0.0.1:8090` on this computer and opens the live controls in the same tab when ready. Otherwise, follow the startup instructions and click **Try again**, or **Continue offline**.
+Click **Live demo** to check this computer's port 8090. If Docker is still starting, choose **Try again** or **Continue offline**.
+
+## What is TPE?
+
+With time left after completing the assignment, I profiled a payment from HTTP request to database commit. I built the **Theoretical Performance Engine** to see how much faster the same billing rules could run with long-lived Laravel workers and a scheduler that gives payments priority.
+
+Open **[What is TPE?](http://127.0.0.1:8090/#tpe)** in the demo header for charts and the decisions behind each change. In three paired trials with the same resident API, the weekly command took a median **23.35 s** with adaptive scheduling versus **59.73 s** with the original scheduler. PostgreSQL used about **5% more CPU time** per run. [Workload and trade-offs](docs/weekly-tpe.md) · [Integration and rollback](docs/resident.md)
 
 ## Decisions
 
@@ -43,7 +49,7 @@ Select **Decisions** in either demo or press **Why** on a step. Search for “10
 
 ## Start the service
 
-The API and scheduler already run with `docker compose up`. Both web interfaces are unauthenticated. Keep them on localhost. To start only the regular service and its dependencies from a stopped project, use `docker compose up app scheduler`.
+The [regular API](http://127.0.0.1:8000/clients/1) and scheduler start with `docker compose up` and keep their original configuration. Neither demo can reset the regular wallets. Keep all interfaces on localhost. To run just the service from a stopped project, use `docker compose up app scheduler`.
 
 To bill the regular sample orders, open a **second terminal in the same folder** and run
 
@@ -55,7 +61,7 @@ On fresh data, [client 2](http://127.0.0.1:8000/clients/2) now has an open €80
 
 ## Stop
 
-Press **Ctrl+C** in the first terminal, then run `docker compose down`. The regular database and application key stay in their volumes. Demo sessions are disposable.
+Press **Ctrl+C**, then run `docker compose down`. The regular database and application key stay in their volumes. Demo sessions are disposable.
 
 ## Tests
 
@@ -63,7 +69,9 @@ Use a POSIX shell or WSL with Docker integration. Each run creates and removes i
 
 | Command | Coverage |
 |---|---|
-| `sh scripts/ci.sh` | Builds, migrations, smoke tests, PHPUnit, scale, restart, replay and demo checks |
+| `sh scripts/ci.sh` | Builds, migrations, PHPUnit, scale, restart, replay, gateway and both live demos |
 | `WEEKLY_FULL=1 sh scripts/ci.sh` | All of the above plus the full weekly workload and reconciliation |
 
 Look for 178 standard tests, 3 scale tests and a final confirmation that the demo left the regular API unchanged. [Verification details](docs/verification.md) · [Weekly payment latency](docs/weekly-benchmark.md)
+
+For TPE, see the [weekly regression, recovery tests and reproduction commands](docs/weekly-tpe.md) and the [earlier HTTP comparison](TheoreticalPerformanceEngine/core-report.html).

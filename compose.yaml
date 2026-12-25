@@ -1,6 +1,6 @@
-# The API uses the default network. The included demo has its own network and databases.
+# The API uses the default network. Both demo stacks have separate networks and databases.
 include:
-  - compose.demo.yaml
+  - compose.dual.yaml
 
 # All PHP services share a build context and immutable image layers.
 x-runtime: &runtime

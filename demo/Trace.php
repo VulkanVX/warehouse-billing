@@ -44,6 +44,12 @@ final class Trace
         });
     }
 
+    public function beginRequest(): void
+    {
+        $this->events = [];
+        $this->start = hrtime(true);
+    }
+
     public function record(string $label): void
     {
         $this->events[] = ['label' => $label];

@@ -1,0 +1,88 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+export PYTHONDONTWRITEBYTECODE=1
+export TPE_HOME=$(python3 -B -c 'from lab import HOME;print(HOME)')
+case "${1:-}" in
+ run|bill|schedule|reconcile|stop) export TPE_HOME="$TPE_HOME/service";;
+ clean-lab) bash stack down; exit;;
+esac
+export BUILD=Release
+mkdir -p "$TPE_HOME/results"
+build(){ bash build.sh >"$TPE_HOME/build.log" 2>&1 || { tail -25 "$TPE_HOME/build.log";return 1; }; }
+setup(){ build; bash stack init >"$TPE_HOME/stack.log" 2>&1 || { tail -25 "$TPE_HOME/stack.log";return 1; }; }
+check(){
+ python3 -u compat.py
+ python3 -u model.py
+ python3 -u more.py
+ python3 -u recovery.py
+}
+case "${1:-}" in
+ run)
+   mode=${2:-C}
+   case "$mode" in
+     E) build;;
+     A|B|C|X) setup;;
+     *) echo 'Choose A, B, C, X or E';exit 2;;
+   esac
+   exec python3 -u serve.py "$mode";;
+ stop) if [[ -f "$TPE_HOME/project" ]]; then bash stack stop;fi;;
+ clean-service) export TPE_HOME="$TPE_HOME/service"; bash stack down;;
+ schedule)
+   export YIELD_US=${YIELD_US:-200} INDEX_BILL=${INDEX_BILL:-1}
+   exec python3 schedule.py "${2:-C}" "${3:-}";;
+ bill|reconcile)
+   export YIELD_US=${YIELD_US:-200} INDEX_BILL=${INDEX_BILL:-1}
+   python3 weekly.py "${2:-C}" "$([[ $1 == reconcile ]] && echo reconcile || echo "${3:-due}")" "${4:-100}";;
+ core-check|core-compare|check|quick|full)
+   exec 9>"$TPE_HOME/research.lock"
+   flock -n 9 || { echo 'A research run already owns this project.' >&2;exit 1; }
+   if [[ $1 == full ]]; then
+     test ! -f "$TPE_HOME/results/historical/summary.json" && {
+       (cd .. && sh scripts/ci.sh) >"$TPE_HOME/results/ci.log" 2>&1
+       python3 ../scripts/weekly-benchmark.py "$TPE_HOME/results/historical"
+     }
+   fi
+   setup
+   case "$1" in
+     core-check)
+       bash stack runtime
+       bash parity/run.sh
+       TRIAL=scenarios python3 -u scenario.py R C S B
+       python3 -u cutover.py;;
+     core-compare)
+       bash stack runtime
+       TRIAL=core python3 -u core_compare.py matched direct pressure sustained
+       TRIAL=historical python3 -u core_history.py A R
+       python3 core_report.py "$TPE_HOME/results" "$TPE_HOME/core-report";;
+     check) check;;
+     quick)
+       TRIAL=quick python3 -u lab.py
+       INDEX_BILL=1 SHORT_BUSY=1 YIELD_US=200 TRIAL=quick python3 -u study.py quick;;
+     full)
+       check
+       python3 -u fresh.py
+       bash build.sh Debug
+       BUILD=Debug python3 -u compat.py
+       python3 -u lab.py
+       TRIAL=plans python3 -u plans.py
+       TRIAL=curve python3 -u study.py A B C D E X
+       TRIAL=peak python3 -u peak.py
+       TRIAL=tuning python3 -u study.py tune
+       TRIAL=variants python3 -u variants.py engines io history
+       TRIAL=layers python3 -u layers.py A B planner
+       INDEX_BILL=1 SHORT_BUSY=1 YIELD_US=200 TRIAL=decision python3 -u study.py decisive
+       bash compiler.sh
+       for b in 1 16; do
+         path="$TPE_HOME/results/journal-$b.bin"
+         if [[ ! -e $path ]]; then "$TPE_HOME/Release/journal" "$path" 2000 "$b" |tee "$TPE_HOME/results/journal-$b.log"; fi
+       done
+       if [[ ! -f "$TPE_HOME/results/soak/summary.json" ]]; then python3 -u soak.py;fi
+       TRIAL=final python3 -u solo.py
+       TRIAL=extended python3 -u extended.py
+       python3 report.py "$TPE_HOME/results" "$TPE_HOME/report"
+       python3 audit.py "$TPE_HOME/results";;
+   esac;;
+ *) echo 'bash tpe run [A|B|C|X|E] | core-check | core-compare | check | quick | full | bill MODE [due|manual] | schedule MODE | reconcile MODE | stop | clean-lab';exit 2;;
+esac

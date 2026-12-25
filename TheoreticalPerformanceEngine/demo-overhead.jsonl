@@ -1,0 +1,16 @@
+{"service": "gateway", "cpu_percent_one_core": 0.0, "memory_mib": 2.78125, "working_mib": 2.75390625}
+{"service": "tpe-demo", "cpu_percent_one_core": 0.16484739747172594, "memory_mib": 76.94921875, "working_mib": 76.921875}
+{"service": "tpe-sandbox", "cpu_percent_one_core": 0.18815332596669698, "memory_mib": 69.1875, "working_mib": 69.18359375}
+{"service": "tpe-weekly-db", "cpu_percent_one_core": 0.2139225486789612, "memory_mib": 62.86328125, "working_mib": 24.29296875}
+{"pair": 1, "both": true, "seconds": 6.689662243, "p50_ms": 2.608, "p95_ms": 2.948, "p99_ms": 3.469}
+{"pair": 1, "both": false, "seconds": 7.240259481, "p50_ms": 2.72, "p95_ms": 3.716, "p99_ms": 5.341}
+{"pair": 2, "both": false, "seconds": 7.1028621, "p50_ms": 2.619, "p95_ms": 4.127, "p99_ms": 5.796}
+{"pair": 2, "both": true, "seconds": 7.513916832, "p50_ms": 2.801, "p95_ms": 3.855, "p99_ms": 5.33}
+{"pair": 3, "both": true, "seconds": 6.900065828, "p50_ms": 2.63, "p95_ms": 3.372, "p99_ms": 5.088}
+{"pair": 3, "both": false, "seconds": 6.829016831, "p50_ms": 2.62, "p95_ms": 3.231, "p99_ms": 4.645}
+{"pair": 4, "both": false, "seconds": 6.469111269, "p50_ms": 2.523, "p95_ms": 2.894, "p99_ms": 3.314}
+{"pair": 4, "both": true, "seconds": 6.784819846, "p50_ms": 2.576, "p95_ms": 3.392, "p99_ms": 5.125}
+{"pair": 5, "both": true, "seconds": 8.602907677, "p50_ms": 2.666, "p95_ms": 5.526, "p99_ms": 8.703}
+{"pair": 5, "both": false, "seconds": 23.315883265, "p50_ms": 5.913, "p95_ms": 21.264, "p99_ms": 29.929}
+{"both": false, "medians": {"seconds": 7.1028621, "p50_ms": 2.62, "p95_ms": 3.716, "p99_ms": 5.341}}
+{"both": true, "medians": {"seconds": 6.900065828, "p50_ms": 2.63, "p95_ms": 3.392, "p99_ms": 5.125}}

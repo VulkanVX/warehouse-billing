@@ -2,3 +2,5 @@
 *.sh text eol=lf
 artisan text eol=lf
 Dockerfile text eol=lf
+demo/index.html text eol=lf
+demo/*.conf text eol=lf

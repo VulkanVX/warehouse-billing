@@ -1,0 +1,10 @@
+# Opt-in overlay for compose.demo.yaml. Only the local HTML controller is published.
+services:
+  demo:
+    build:
+      target: optimized_demo
+    environment:
+      TPE_DEMO: "1"
+      TPE_WEEKLY: "1"
+      TPE_WEEKLY_WORKERS: "${TPE_WEEKLY_WORKERS:-5}"
+      PGCONNECT_TIMEOUT: "4"

@@ -2,25 +2,31 @@
 
 ## Start
 
-On [GitHub](https://github.com/VulkanVX/warehouse-billing), choose **Code → Download ZIP** and extract it, or run `git clone https://github.com/VulkanVX/warehouse-billing.git`. Open a terminal in the folder containing [compose.yaml](../compose.yaml). Use Docker with Linux containers and Compose **2.20.0 or later** for `include`. Check with `docker compose version`.
+From [GitHub](https://github.com/VulkanVX/warehouse-billing), choose **Code → Download ZIP** or [download the main branch](https://github.com/VulkanVX/warehouse-billing/archive/refs/heads/main.zip). Extract the project and open a terminal in the folder containing [compose.yaml](../compose.yaml). Use Docker with Linux containers and Compose **2.20.0 or later** for `include`. Check with `docker compose version`. Start the service and both live demos with
 
 ```sh
 docker compose up
 ```
 
-Keep the terminal open. The first build downloads dependencies. Open or refresh [the demo](http://127.0.0.1:8090/) once the containers start. The [regular API](http://127.0.0.1:8000/clients/1) and scheduler start alongside the demo. In a second terminal in the same folder, use `docker compose ps` to check readiness or `docker compose logs --tail 60` for startup errors. A successful `setup` exits with code 0.
+Keep the terminal open. The first build downloads dependencies. In a second terminal in the same folder, check `docker compose ps`. A successful `setup` exits with code 0. Once `demo` and `tpe-demo` are healthy, open [Traditional](http://127.0.0.1:8090/) or [TPE · Optimized](http://127.0.0.1:8090/tpe/). If the page opened in simulation during startup, choose a stack again. Use `docker compose logs --tail 60` for startup errors.
 
 ## Startup options
 
 | What you need | Command from the project folder | What runs |
 |---|---|---|
-| Both interfaces | `docker compose up` | Persistent service on 8000 and disposable playground on 8090 |
+| Default launch | `docker compose up` | Regular API on 8000, scheduler and both demos on 8090 |
+| Both demos only | `docker compose -f compose.dual.yaml up --build` | Traditional and TPE share port 8090. The regular service stays stopped. |
 | Regular service only | `docker compose up app scheduler` | API, scheduler, setup and regular PostgreSQL |
-| Standalone demo | `docker compose -f compose.demo.yaml up --build --wait` | The original demo-only project, detached on 8090 with its own databases |
+| Traditional demo only | `docker compose -f compose.demo.yaml up --build` | Per-request Laravel workers and two demo databases on a private network |
+| TPE demo only | `docker compose -f compose.demo.yaml -f compose.tpe.yaml up --build` | Resident Laravel workers and two demo databases. In this mode TPE uses the root of port 8090. |
 
-Choose one launch mode from a stopped project. The combined launch keeps three extra containers running even when the demo is idle. The six-million-order fixture and four weekly payment workers start on demand.
+The default launch keeps seven demo containers running alongside the service. They use memory and perform readiness checks even when idle. Each stack creates its six-million-order fixture and four weekly payment workers on demand. Run large tests one at a time to avoid competing for the same CPU and disk.
 
-The standalone demo uses a different Compose project. If an earlier standalone demo occupies port 8090, run `docker compose -f compose.demo.yaml down` from its source folder before starting the combined project. To switch the other way, stop the combined project with **Ctrl+C** and `docker compose down`.
+On the shared Linux benchmark host, the gateway and three additional TPE containers together used about 173 MiB of working memory (213 MiB including inactive file cache) and 0.57% of one CPU core over 30 idle seconds. In five alternating pairs of 10,000 mixed payments on the regular API, stopping those four containers gave a median 7.10 s and leaving them up gave 6.90 s. Median p50 was 2.62 vs 2.63 ms, p95 3.72 vs 3.39 ms and p99 5.34 vs 5.13 ms. One stopped-stack trial took 23.32 s. The shared machine was noisy. There is no evidence here of a consistent speed gain or loss. Each trial checked receipts, balances and reconciliation.
+
+Run `python3 TheoreticalPerformanceEngine/demo_overhead.py` from the project root on Linux with local Docker, cgroup v2 and Python 3.10+. It creates and removes its own temporary project. [All recorded trials](../TheoreticalPerformanceEngine/demo-overhead.jsonl) include the slower runs. The script measures the regular API directly. A browser demo also passes through the local gateway and records traces.
+
+**Upgrading an existing checkout?** Stop the earlier project from its original folder with **Ctrl+C** and `docker compose down`. If you used one of the demo-only commands, keep the same `-f` arguments before `down`. Leave named volumes intact. Update the source, then run `docker compose up --build` in the same folder with the same project name to rebuild cached images and retain regular data. Replace any old standalone HTML file with [the latest download](https://github.com/VulkanVX/warehouse-billing/releases/latest/download/warehouse-billing-demo.html). A fresh ZIP in a new project starts with new data.
 
 If another application uses port 8090, set `$env:DEMO_PORT=8091` in PowerShell or `export DEMO_PORT=8091` in a POSIX shell before startup. Then open [port 8091](http://127.0.0.1:8091/) directly. Use `BILLING_PORT` to change the regular API port.
 
@@ -28,25 +34,37 @@ If another application uses port 8090, set `$env:DEMO_PORT=8091` in PowerShell o
 
 The live page creates a disposable warehouse automatically. **Live · PostgreSQL** (green dot on a phone) means the local demo session is connected. The controller runs billing commands and sends payment requests to private Laravel workers. It needs no credentials and never calls the regular API on port 8000.
 
-The visible live page checks its session every 15 seconds while idle and on return from the offline view. This read-only check does not keep a session alive. It does not test every payment worker. **Demo unreachable** means the last check failed. Check Docker and the port. **Session expired** means the warehouse is gone or has been idle for 30 minutes. Use **Restart** to begin again. **Database off** and **Service off** in the control panel are deliberate exercises for that session.
+The visible live page checks the session and readiness roughly every four seconds and on return from a tour. These checks do not extend the session. They test fixture access and both listener sockets, without making a payment or testing every downstream dependency. **Session expired** means the warehouse is gone or has been idle for 30 minutes. Use **Restart** to begin again. **Database off** and **Service off** inside the control panel are deliberate exercises for that session.
 
-Double-clicking the HTML file makes no network requests. **Live demo** checks `http://127.0.0.1:8090/ready` once, without credentials or warehouse data. If the controller identifies itself and can reach PostgreSQL, the same tab opens the locally served HTML. It creates a fresh session and sends actions to the controller. Offline changes stay separate.
+Double-clicking the HTML file makes no network requests. Click **Traditional** or **TPE · Optimized** to check that specific engine on this computer. The generic **Live demo** button can select either available controller. Only the public readiness response is readable from the file. The controller creates a disposable warehouse after the same tab navigates to its HTTP page. Offline changes stay separate.
 
-If the check fails or takes over four seconds, the file shows the Docker command. Choose **Try again** after startup or **Continue offline** to keep your place. The file cannot start Docker. If your browser blocks requests from local files, open [the local demo](http://127.0.0.1:8090/) directly. For a custom port, use the matching address.
+The check mark identifies the connected stack. After the first live check the other button shows a green dot for ready or a hollow dot for unavailable. Losing only the inactive stack leaves the current warehouse intact.
+
+Each probe has a four-second timeout. If the selected stack is unavailable, the file shows instructions. Choose **Try again** after startup or **Continue offline** to keep your place. The file cannot start Docker. If the browser blocks local checks, open [Traditional](http://127.0.0.1:8090/) or [TPE](http://127.0.0.1:8090/tpe/) directly. For a custom port use the matching address.
+
+After a failed live check the page waits briefly and rechecks. If the selected stack remains unavailable, look for **went offline**. A healthy peer opens a fresh warehouse. With neither available the already open page can start a fresh local simulation. Click an engine to reconnect. The gateway can serve this fallback on refresh while it is running. If Docker itself stops, open the downloaded file. Interrupted payments may have committed in the old session. Interrupted loads are unverified. Neither gets replayed or moved to another database.
 
 ## Offline walkthrough
 
 The first switch from the live page loads the recorded tour. If it takes a while, choose **Back to live demo** or press **Esc** to cancel and try again. Once the tour opens, **Live demo** returns to the same warehouse. Switching back resumes your tour.
 
-Choose **Offline demo** in the [live demo](http://127.0.0.1:8090/), open [demo/index.html](../demo/index.html) from the extracted project or [download the single HTML file](https://github.com/VulkanVX/warehouse-billing/releases/latest/download/warehouse-billing-demo.html). Opening the file offline needs no Docker. Live execution requires the [source project and local containers](#start).
+Choose **Offline demo** in the [live demo](http://127.0.0.1:8090/), open [demo/index.html](../demo/index.html) from the ZIP or [download the single HTML file](https://github.com/VulkanVX/warehouse-billing/releases/latest/download/warehouse-billing-demo.html). Opening the file offline needs no Docker. Live execution requires the [source project and local containers](#start).
 
 **Short tour** and **Full tour** replay 12 and 61 recorded steps. Select a numbered action icon on the progress bar to jump or click a table row to highlight its changes. **Next** walks through the parts of a step before moving on. **Simulation** runs a local JavaScript model.
 
 The same icons identify actions across all modes. When the timeline is wider than the screen, drag the scrollbar beneath the icons or swipe sideways to browse without changing the selected step. In a tour, the solid line shows your progress. A small red cross marks a failed or declined action once its result is shown. Dashed icons in a guided situation show upcoming actions. Select **Next** to run them.
 
+## What is TPE?
+
+Use the **What is TPE?** button to the left of Restart in the standalone file or either live demo. The five sections cover the warehouse workload, the payment path, scheduled billing, load tests and TPE decisions. The guide reads embedded measurements offline. It leaves the current session intact. For a live measurement, close the guide and open **High load**.
+
+The charts use the stored [HTTP results](../TheoreticalPerformanceEngine/core-results.json), [layer controls](../TheoreticalPerformanceEngine/summary.json), [weekly trials](../TheoreticalPerformanceEngine/weekly-results.json) and [idle cost](../TheoreticalPerformanceEngine/demo-overhead.jsonl). Run `python3 scripts/demo-metrics.py` to check the embedded data or pass `--write` to refresh it after updating the source reports.
+
 ## Decisions and Why
 
-The [decision guide](http://127.0.0.1:8090/#decisions) works in the live demo and directly in `demo/index.html`. Use **Decisions** to browse the seven topics, search across explanations and alternatives, or jump to **100-wallet limit**, **Lock waits**, **Lost reply** or **10,000 payments**. Recorded evidence describes earlier controlled tests or shared-host trials. Current measurements appear in the live inspector and load results.
+Open **What is TPE?** in the header to explore the performance experiment, charts and separate TPE decisions. The recorded comparisons work offline. To measure this machine, select a live stack and use **High load**.
+
+The [decision guide](http://127.0.0.1:8090/#decisions) works in the live demo and directly in `demo/index.html`. Use **Decisions** to browse the topics, search across explanations and alternatives, or jump to **100-wallet limit**, **Lock waits**, **Lost reply** or **10,000 payments**. Recorded evidence describes earlier controlled tests or shared-host trials. Current measurements appear in the live inspector and load results.
 
 **Why** opens the decision for the current tour step, situation or playground action. Choose a related explanation, or use the topic menu to return to all decisions. In the offline file a step link opens the relevant point in the full tour. Inside **Inspect backend** and **High load**, the explanation opens above the current view. Escape closes the explanation and leaves the underlying trace or active job open.
 
@@ -66,11 +84,11 @@ Back and Next inspect stored snapshots. A new action runs against the latest sta
 
 ## What runs
 
-**Both services execute the same Laravel payment and billing code.** The downloaded HTML checks this computer's loopback address, so open it on the machine running Docker. Once connected, its live controls use the demo controller on port 8090. The regular API on 8000 can be stopped without interrupting the demo.
+**Both live stacks execute the service’s Laravel payment handlers and billing commands.** Open the downloaded HTML on the machine running Docker. The local gateway on port 8090 routes `/` to Traditional and `/tpe/` to TPE. Each controller has separate workers and data. Neither depends on the [regular API](http://127.0.0.1:8000/clients/1) on 8000, which retains its original configuration along with the scheduler.
 
 | Action | Shared implementation | How the demo runs it |
 |---|---|---|
-| Read a wallet, top up or charge | [Laravel routes](../routes/api.php) and [client controller](../app/Http/ClientController.php) | The [regular server](../public/index.php) and [private demo workers](../demo/api.php) load the same [HTTP bootstrap](../bootstrap/http.php). The demo records the HTTP exchange and SQL in its own session. |
+| Read a wallet, top up or charge | [Laravel routes](../routes/api.php) and [client controller](../app/Http/ClientController.php) | The [regular server](../public/index.php), [Traditional demo](../demo/api.php) and [TPE demo](../TheoreticalPerformanceEngine/php/runtime/worker.php) share the [HTTP bootstrap](../bootstrap/http.php). Traditional boots Laravel per request. TPE reuses the kernel within each worker. |
 | Generate invoices and reconcile | The same Artisan commands, including [invoices:generate](../app/Console/Commands/GenerateInvoices.php) | [Playground](../demo/Playground.php) calls Artisan. The [weekly load test](../demo/WeeklyDemo.php) runs the due command on a separate disk-backed database. |
 
 To see the isolation, open [regular client 2](http://127.0.0.1:8000/clients/2). In the live demo, click **Bill now → Add money → Inspect backend**. The demo shows Mantas's €80 invoice paid. Refresh the regular client response. The demo leaves that wallet and its invoices unchanged.
@@ -87,7 +105,7 @@ To see the isolation, open [regular client 2](http://127.0.0.1:8000/clients/2). 
 |---|---|
 | Browser round trip | Calling the demo controller through reading and parsing its reply. Includes transport and snapshot readback. Excludes painting the page. |
 | Server action | Executing an action in the PHP controller after opening its observer connection. Ends before reading back the tables. This is the number beside the title. |
-| HTTP round trip | One payment or read from the controller through the private HTTP worker and back. Includes Laravel startup, database connection, waiting, execution and receiving the response. |
+| HTTP round trip | One payment or read from the controller through the private HTTP worker and back. Includes any startup and connection work performed during that request, waiting, execution and receiving the response. |
 | Laravel after boot | Request handling inside the worker after framework bootstrap, including route dispatch. |
 | Logged SQL | Sum of successful query events in that worker. Excludes connection setup, failed statements and commit confirmation. |
 
@@ -102,7 +120,9 @@ Choose **High load → Weekly billing · 10,000 payments**. The first button sta
 3. **Backend request breakdown.** Expand a top-up or charge while the counters advance. Each example comes from an actual payment after that stream's first request. The wallet line uses its committed ledger entry, so it remains correct if an invoice is paid later. Expand individual SQL statements. The slowest request includes cold starts. Once billing finishes, expand **Weekly command** for the returned JSON.
 4. **Reconciling records.** The last response must arrive while the weekly command still holds its advisory lock. The runner checks every body against the saved receipt, executes [per-wallet, invoice, ledger and checkpoint assertions](../scripts/weekly-verify.sql), reconciles and repeats the due check. It requires the second command to do no work. Expect 150,000 paid invoices, €600,000.00 collected, 10,000 payment entries in addition to openings and settlements, and €2,400,000.00 left across wallets.
 
-The four weekly workers start on demand and share [the HTTP bootstrap](../bootstrap/http.php), Laravel routes, payment logic and [connection reset](../app/Http/HttpPostgresConnector.php) with the regular service. They use a private configuration cache for that run only. The two ordinary workers remain available for other tabs. They can switch between playground databases and do not retain connections. The two kinds of load share a queue, so at most one large job runs at once.
+The four weekly **payment** workers use a private configuration cache for that run only. The two ordinary workers remain available for other tabs. Traditional uses the [connection reset](../app/Http/HttpPostgresConnector.php) for its fixed weekly database. TPE [clears the old connection](../demo/RuntimeObserver.php) when a worker switches playground databases. Each stack admits one load job at a time through its own queue.
+
+The weekly **billing** command is separate. Traditional processes groups serially. [TPE](weekly-tpe.md) can assign independent groups to up to four additional PHP processes and returns to a single group at a time when it observes recent resident HTTP activity. The 100-wallet transaction limit applies in both modes.
 
 The weekly panel times individual private HTTP requests, the payment window and the weekly command separately. Percentiles use nearest rank. Server elapsed starts when the job acquires its slot and includes preparation and cleanup. The browser clock includes queueing and polling delays. The weekly command time includes process observation at roughly 300 ms intervals. These intervals overlap. Tracing, private ports and the PHP load driver affect latency. Use the [standalone benchmark](weekly-benchmark.md) for before-and-after comparisons through Docker's published API port and for the database restart test.
 
@@ -136,16 +156,16 @@ Other runs wait using a PostgreSQL advisory lock in the demo maintenance databas
 2. To measure a single charge, start from the example customers and select Austėja. Use €0.01 and press Charge once per new intent. Inspect the browser and HTTP timings separately. Send again would measure replay. A cold first call should be reported separately from steady-state measurements.
 3. To compare PHP cache settings, run two private Compose projects on the same host. In the second copy only, add `-d opcache.enable_cli=1 -d opcache.validate_timestamps=0` to the three server commands in `demo/start.sh`. Start fresh sessions. Alternate one-cent top-ups on customer 1 with unique keys, 10 warmups followed by 80 measured per build. Compare nearest-rank percentiles and reconcile both. The single-request times include instrumentation. Host load, storage and connectivity change results.
 
-4. To reproduce the sizing decision, use the separate `Payment-capacity.zip` experiment package with its pinned source at `db6ba3c`. It starts eight private listeners and varies the number actively serving a group. Its three mixed rounds rotate concurrency in the order 2/4/8, 8/2/4, then 4/8/2. Compare median server loop durations and pool per-request samples by worker count. That experiment isolates concurrency. The shipped demo starts only the workers it needs and includes their startup in browser elapsed time.
+4. The historical sizing experiment used a separate harness at `db6ba3c` with eight private listeners. Its three mixed rounds rotated active workers in the order 2/4/8, 8/2/4, then 4/8/2. It compared median server loop durations and pooled per-request samples by worker count. The current demo measures the four-worker configuration and includes worker startup in browser elapsed time.
 
 ## Isolation and cleanup
 
-The combined project publishes the demo controller on IPv4 loopback port 8090 and the regular API on loopback port 8000. The regular service and demo use separate Docker networks and separate PostgreSQL instances. The demo has one temporary playground instance and one disk-backed weekly instance. None of the three databases publishes a port. The demo's private PHP workers listen only inside its container. Demo resets leave regular wallets, receipts and the application key intact.
+The default project publishes only the demo gateway on IPv4 loopback port 8090 and the regular API on loopback port 8000. The gateway connects to the two controllers on separate networks. Each controller has a private network with a temporary playground instance and a disk-backed weekly instance. The regular service has its own PostgreSQL instance. None of the five databases publishes a host port. Demo resets leave regular wallets, receipts and the application key intact.
 
-Each playground tab receives a random in-memory session identifier and a separate database cloned from a migrated template. The controller checks host, origin and JSON media type. **Restart** replaces this tab's database. **End session** drops it. The limit is **12 active sessions**, including queued and running load tests. A tab with an active load uses two slots. Idle sessions expire after 30 minutes on the next action. Closing a tab requests cleanup, which can be missed if the browser exits abruptly.
+Each playground tab receives a random in-memory session identifier and a separate database cloned from a migrated template. The controller checks host, origin and JSON media type. **Restart** replaces this tab's database. **End session** drops it. The limit is **12 active sessions per controller**, including queued and running load tests. A tab with an active load uses two slots. Idle sessions expire after 30 minutes on the next action. Closing a tab requests cleanup, which can be missed if the browser exits abruptly.
 
 The weekly database is dropped on completion, failure or cancellation. If the demo container is killed, the next weekly run removes abandoned weekly fixtures. The dedicated volume can retain PostgreSQL files and write-ahead logs.
 
-Press **Ctrl+C** in the foreground terminal, then run `docker compose down`. This preserves named volumes, including the regular database and application key. Playground sessions are temporary. If you launched the [standalone demo](#startup-options), use `docker compose -f compose.demo.yaml down` instead.
+Press **Ctrl+C** in the foreground terminal, then run `docker compose down`. This preserves named volumes, including the regular database and application key. Playground sessions are temporary. For a [demo-only launch](#startup-options), keep the same `-f` arguments when running `down`.
 
 Keep both interfaces on a trusted local machine with fictitious data. They have no user authentication and the demo intentionally permits fault injection. No hosted service is provisioned.

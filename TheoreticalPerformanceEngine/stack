@@ -1,0 +1,52 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+base=${TPE_HOME:-"$(cd ../.. && pwd)/.tpe-local"}
+mkdir -p "$base"
+if [[ $1 == init && ! -f $base/project ]]; then
+ umask 077
+ echo "tpe-$(od -An -N6 -tx1 /dev/urandom|tr -d ' ')" > "$base/project"
+fi
+project=$(cat "$base/project")
+[[ $project =~ ^tpe-[0-9a-f]{12}$ ]] || exit 2
+export TPE_SOCKET="$base/socket" BILLING_PORT=0 DEMO_PORT=0
+# Never inherit company credentials in a disposable research project.
+unset TPE_BEARER
+files=(-f ../compose.yaml -f lab.yml)
+if [[ $1 == runtime || -f "$base/runtime" ]]; then
+    files+=(-f php/runtime/runtime.yml)
+fi
+dc(){ docker compose -p "$project" "${files[@]}" "$@"; }
+sql(){ dc exec -T db psql -v ON_ERROR_STOP=1 -XqAt -U warehouse -d warehouse "$@"; }
+case "$1" in
+ runtime)
+   dc up --build --no-deps --wait r s
+   for service in r s; do dc port "$service" 8000 | cut -d: -f2 >"$base/$service.port"; done
+   touch "$base/runtime"
+   ;;
+ init)
+   mkdir -p "$TPE_SOCKET"
+   chmod 1777 "$TPE_SOCKET"
+   dc up --build --wait app b
+   sql < sql/post.sql
+   sql -c 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'
+   umask 077
+   dc exec -T app cat /var/lib/billing/app.key >"$base/app.key"
+   for s in app b db; do
+     port=8000; if [[ $s == db ]]; then port=5432; fi
+     dc port "$s" "$port" | cut -d: -f2 >"$base/$s.port"
+   done
+   sql -c "select version(),current_setting('fsync'),current_setting('full_page_writes'),current_setting('synchronous_commit')"
+   ;;
+ restart)
+   shift
+   dc restart "$@"
+   for s in "$@"; do
+     port=8000; if [[ $s == db ]]; then port=5432; fi
+     dc port "$s" "$port" | cut -d: -f2 >"$base/$s.port"
+   done
+   ;;
+ sql) shift; sql "$@";;
+ down) dc down -v --rmi local;;
+ *) dc "$@";;
+esac

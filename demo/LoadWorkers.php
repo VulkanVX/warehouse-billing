@@ -60,9 +60,13 @@ final class LoadWorkers
         try {
             foreach ($ports as $port) {
                 // Linux also sends TERM if the parent is killed before finally runs.
+                $optimized = getenv('TPE_DEMO') === '1';
+                $args = $optimized
+                    ? ['-d', 'opcache.enable_cli=1', '-d', 'opcache.validate_timestamps=0', '/opt/tpe-runtime/worker.php', 'start']
+                    : [...$options, '-S', "127.0.0.1:$port", 'demo/api.php'];
+                $env = $optimized ? ['TPE_DEMO_PORT' => (string) $port, 'APP_RUNNING_IN_CONSOLE' => 'false'] + $environment : $environment;
                 $worker = new Process(['setpriv', '--pdeathsig=TERM', PHP_BINARY,
-                    ...$options,
-                    '-d', 'display_errors=0', '-S', "127.0.0.1:$port", 'demo/api.php'], null, $environment);
+                    '-d', 'display_errors=0', ...$args], null, $env);
                 $worker->disableOutput()->setTimeout(null)->start();
                 $children[$port] = $worker;
             }

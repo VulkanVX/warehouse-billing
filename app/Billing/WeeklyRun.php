@@ -39,6 +39,7 @@ final readonly class WeeklyRun
         }
 
         $owner = DB::connection()->getPdo();
+        $workers = null;
         try {
             $due = ['due_at' => self::dueAt()->toIso8601String()];
             $pending = DB::table('billing_runs')->where($due)->value('pending');
@@ -49,7 +50,11 @@ final readonly class WeeklyRun
             // No row means the run never finished, so scan everyone. Otherwise retry
             // only the clients that failed, including any new arrivals for them.
             $pages = $pending === null ? $this->candidates->scan() : $this->failed($pending);
-            $summary = $this->billing->process($pages, self::WALLETS_PER_TRANSACTION);
+            if ($pending === null && WeeklyWorkers::enabled()) {
+                $workers = new WeeklyWorkers($owner, self::LOCK);
+            }
+            $summary = $this->billing->scheduled($owner)->process($pages, self::WALLETS_PER_TRANSACTION, $workers);
+            $workers?->finish();
             // Laravel can reconnect between groups. Check ownership inside a short
             // transaction so the checkpoint itself cannot retry on a new session.
             DB::transaction(function () use ($owner, $due, $summary) {
@@ -61,8 +66,10 @@ final readonly class WeeklyRun
 
             return $summary;
         } finally {
+            $workers?->abort();
             if (DB::connection()->getRawPdo() === $owner) {
-                DB::scalar('SELECT pg_advisory_unlock(?)', [self::LOCK], false);
+                $unlock = $workers?->shared ? 'pg_advisory_unlock_shared' : 'pg_advisory_unlock';
+                DB::scalar("SELECT {$unlock}(?)", [self::LOCK], false);
             }
         }
     }

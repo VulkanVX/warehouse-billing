@@ -24,19 +24,33 @@ if (! preg_match('/\A(?:127\.0\.0\.1|localhost)(?::\d+)?\z/', $host) || getenv('
     answer(['error' => 'Use the local demo stack.'], 403);
 }
 $path = $_SERVER['REQUEST_URI'];
-if ($_SERVER['REQUEST_METHOD'] === 'GET' && $path === '/ready') {
+$stack = getenv('TPE_DEMO') === '1' ? 'optimized' : 'traditional';
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && in_array($path, ['/ready', '/ready?stack=1'], true)) {
     // The standalone HTML can check readiness on demand. No session or customer data.
-    if (($_SERVER['HTTP_ORIGIN'] ?? '') === 'null') {
-        // Local files have an opaque origin. This public readiness bit is all they can read.
-        header('Access-Control-Allow-Origin: null');
+    $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+    $peer = $origin === 'null';
+    if ($peer) {
+        // Standalone files can only read the public readiness bit and profile.
+        header('Access-Control-Allow-Origin: '.$origin);
+        header('Access-Control-Expose-Headers: X-Demo-Stack');
+        header('Vary: Origin');
     }
+    header('X-Demo-Stack: '.$stack);
     try {
         // Bound the connection wait on the single controller while PostgreSQL starts or is paused.
         $probe = new PDO('pgsql:host=sandbox;dbname=fixtures', 'presenter', getenv('DB_PASSWORD'), [
             PDO::ATTR_TIMEOUT => 2,
         ]);
         $probe->query('SELECT 1 FROM clients LIMIT 1');
-        answer(['demo' => 'warehouse-billing']);
+        foreach ([8081, 8082] as $port) {
+            $worker = @fsockopen('127.0.0.1', $port, timeout: 0.3);
+            if (!$worker) {
+                answer([], 503);
+            }
+            fclose($worker);
+        }
+        $extended = $path === '/ready?stack=1' || $peer;
+        answer(['demo' => 'warehouse-billing'] + ($extended ? ['stack' => $stack] : []));
     } catch (Throwable) {
         answer([], 503);
     }
@@ -44,7 +58,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && $path === '/ready') {
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && in_array($path, ['/', '/offline'], true)) {
     $html = file_get_contents('demo/index.html');
     if ($path === '/') {
-        $html = str_replace('<!-- live controller -->', '<script>window.DB_LIVE=true</script>', $html);
+        $html = str_replace('<!-- live controller -->',
+            '<script>window.DB_LIVE=true;window.DB_STACK='.json_encode($stack).'</script>', $html);
         $html = str_replace('// Live inspector', file_get_contents('demo/trace.js'), $html);
         $html = str_replace('// Live load test', file_get_contents('demo/load.js'), $html);
     } else {
@@ -74,7 +89,11 @@ try {
             && $admin->query("SELECT 1 FROM sessions WHERE id = '$id'
                 AND touched >= now() - interval '30 minutes'
                 AND EXISTS (SELECT 1 FROM pg_database WHERE datname = 'demo_$id')")->fetchColumn();
-        answer(['active' => $active]);
+        $status = ['active' => $active];
+        if (($action['withStack'] ?? false) === true) {
+            $status['stack'] = $stack;
+        }
+        answer($status);
     }
     $admin->exec('CREATE TABLE IF NOT EXISTS sessions (id text PRIMARY KEY, touched timestamptz DEFAULT now())');
     $admin->exec('CREATE TABLE IF NOT EXISTS load_runs (

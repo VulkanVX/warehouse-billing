@@ -1,0 +1,10 @@
+{
+    "name": "warehouse/tpe-http-runtime",
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "php": "^8.4",
+        "workerman/workerman": "5.2.4",
+        "workerman/coroutine": "1.1.7"
+    }
+}

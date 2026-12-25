@@ -1,0 +1,40 @@
+# Last Compose overlay. All paths are relative to the parent compose.yaml.
+services:
+  r: &runtime
+    build:
+      context: ./TheoreticalPerformanceEngine/php/runtime
+      dockerfile: Dockerfile
+      additional_contexts:
+        billing_base: service:app
+    init: true
+    stop_signal: SIGQUIT
+    stop_grace_period: 75s
+    command: ["sh", "/opt/tpe-runtime/start.sh"]
+    environment:
+      APP_ENV: local
+      APP_KEY_FILE: /var/lib/billing/app.key
+      APP_CONFIG_CACHE: /srv/warehouse/storage/framework/http-config.php
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: warehouse
+      DB_USERNAME: warehouse
+      DB_PASSWORD: local-demo-password
+      TPE_WORKERS: "${TPE_PHP:-4}"
+      TPE_BEARER: "${TPE_BEARER:-}"
+      PGCONNECT_TIMEOUT: "4"
+      PGOPTIONS: "-c statement_timeout=60000 -c lock_timeout=4000 -c idle_in_transaction_session_timeout=65000"
+    depends_on:
+      setup: {condition: service_completed_successfully}
+    ports: ["127.0.0.1::8000"]
+    volumes: ["app_state:/var/lib/billing:ro"]
+    healthcheck:
+      test: ["CMD", "php", "/opt/tpe-runtime/health.php"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 4s
+  s:
+    <<: *runtime
+    volumes:
+      - app_state:/var/lib/billing:ro
+      - ./TheoreticalPerformanceEngine/php/AccountWrite.php:/srv/warehouse/app/Accounts/AccountWrite.php:ro

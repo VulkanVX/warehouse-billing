@@ -6,6 +6,14 @@ export APP_KEY
 php artisan migrate --force --no-interaction
 # Only the HTML controller is published. Concurrent Laravel requests stay inside this container.
 # Separate sockets keep both charges from queueing behind one PHP worker.
-php -d display_errors=0 -S 127.0.0.1:8081 demo/api.php &
-php -d display_errors=0 -S 127.0.0.1:8082 demo/api.php &
+if [ "${TPE_DEMO:-0}" = 1 ]; then
+    test -f /opt/tpe-runtime/worker.php
+    for port in 8081 8082; do
+        APP_RUNNING_IN_CONSOLE=false TPE_DEMO_PORT="$port" php -d display_errors=0 \
+            -d opcache.enable_cli=1 -d opcache.validate_timestamps=0 /opt/tpe-runtime/worker.php start &
+    done
+else
+    php -d display_errors=0 -S 127.0.0.1:8081 demo/api.php &
+    php -d display_errors=0 -S 127.0.0.1:8082 demo/api.php &
+fi
 exec php -d display_errors=0 -S 0.0.0.0:8090 demo/router.php

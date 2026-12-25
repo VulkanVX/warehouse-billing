@@ -1,0 +1,29 @@
+# Additional services and loopback ports for a disposable project only.
+services:
+  db:
+    command: ["postgres","-c","shared_preload_libraries=pg_stat_statements","-c","pg_stat_statements.track=all","-c","track_io_timing=on","-c","track_wal_io_timing=on","-c","unix_socket_directories=/var/run/postgresql,/tpe"]
+    ports: ["127.0.0.1::5432"]
+    volumes: ["${TPE_SOCKET:?}:/tpe"]
+  app:
+    environment: {PHP_CLI_SERVER_WORKERS: "${TPE_PHP:-4}"}
+  b:
+    build: .
+    init: true
+    command: ["sh","docker/serve.sh"]
+    environment:
+      APP_ENV: local
+      APP_KEY_FILE: /var/lib/billing/app.key
+      APP_CONFIG_CACHE: /srv/warehouse/storage/framework/http-config.php
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: warehouse
+      DB_USERNAME: warehouse
+      DB_PASSWORD: local-demo-password
+      BILLING_REUSE_DB: "1"
+      PHP_CLI_SERVER_WORKERS: "${TPE_PHP:-4}"
+    depends_on:
+      setup: {condition: service_completed_successfully}
+    ports: ["127.0.0.1::8000"]
+    volumes:
+      - app_state:/var/lib/billing:ro
+      - ./TheoreticalPerformanceEngine/php/AccountWrite.php:/srv/warehouse/app/Accounts/AccountWrite.php:ro

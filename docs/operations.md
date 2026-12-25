@@ -6,7 +6,7 @@
 
 Run `docker compose up` in the folder containing [compose.yaml](../compose.yaml). Leave it open and use a second terminal in the same folder for these commands. The `setup` container creates tables, seeds the sample customers and exits with code 0. A seed marker keeps later starts from duplicating the fixtures. The API listens at [127.0.0.1:8000](http://127.0.0.1:8000/clients/1). To use another port, set `BILLING_PORT` before starting and change the URLs below.
 
-The [HTML demo](http://127.0.0.1:8090/) runs on a separate Docker network with its own PostgreSQL instances. The following requests affect only the persistent regular database. A demo reset leaves them intact.
+The [Traditional](http://127.0.0.1:8090/) and [TPE](http://127.0.0.1:8090/tpe/) demos run on separate networks with their own PostgreSQL instances. The following requests affect only the persistent regular database. A demo reset leaves those records intact.
 
 On fresh data, `docker compose exec app php artisan invoices:generate --json` issues three invoices. Two are paid for €47 in total. Running it again before any further changes collects €0.
 
@@ -65,7 +65,7 @@ The regular Compose app handles one request at a time per PHP process. Each proc
 
 On each checkout [the HTTP connector](../app/Http/HttpPostgresConnector.php) rolls back any leftover transaction and runs `DISCARD ALL` outside a transaction. Laravel then reapplies its connection settings. A failed reset stops that request before any wallet mutation. No application objects, balances, receipts or transaction results are cached between requests. Every payment still locks the client and commits separately. A database outage during a write can still leave the client unsure of the outcome. Retry with the original idempotency key.
 
-The binding lives in [the shared HTTP bootstrap](../bootstrap/http.php) and requires both the built-in server and the reuse switch. The regular Compose API and the live weekly demonstration enable it. CLI billing, migrations, tests and the small multi-session playground use their own connections. Keep this optimization limited to sequential workers with a single fixed database. Disable it for multiplexed runtimes, external pooling, session-dependent extensions or a tight connection budget. In a POSIX shell, run `BILLING_REUSE_DB=0 docker compose up -d --no-deps --force-recreate app` on an existing stack. Recreate the app with the variable unset to restore the default. Drain active traffic before replacing workers.
+The binding lives in [the shared HTTP bootstrap](../bootstrap/http.php) and requires both the built-in server and the reuse switch. The regular Compose API and the Traditional weekly demonstration enable it. The [resident TPE worker](resident.md) manages its own connection lifecycle. CLI billing, migrations and tests use their own connections. Keep this optimization limited to sequential workers with a single fixed database. Disable it for multiplexed runtimes, external pooling, session-dependent extensions or a tight connection budget. In a POSIX shell, run `BILLING_REUSE_DB=0 docker compose up -d --no-deps --force-recreate app` on an existing stack. Recreate the app with the variable unset to restore the default. Drain active traffic before replacing workers.
 
 [Server startup](../docker/serve.sh) builds a private Laravel configuration snapshot inside the container after setup creates the key. It contains credentials. Keep it out of source, images, logs and support bundles. Recreate the app after changing environment variables or rotating credentials. The cache path is exported only to the server so a separate Artisan command still selects its own database. [Weekly benchmark and trade-offs](weekly-benchmark.md)
 
@@ -124,12 +124,12 @@ To import an existing unpaid invoice, insert it and attach **all** its orders in
 
 ## Lifecycle
 
-- `docker compose up` starts the API, scheduler, live demo and their database dependencies. The included demo requires Docker Compose 2.20.0 or later.
-- `docker compose up app scheduler` starts the regular service with its dependencies from a stopped project. This avoids starting the demo controller and two extra PostgreSQL containers.
+- `docker compose up` starts the regular API and scheduler, both live demos, the demo gateway and their PostgreSQL instances. The default launch requires Docker Compose 2.20.0 or later.
+- `docker compose up app scheduler` starts only the regular service and its dependencies from a stopped project. This avoids starting the demo gateway, two controllers and four additional PostgreSQL instances.
 - Press **Ctrl+C** to stop foreground services, then run `docker compose down`. The regular PostgreSQL database and application key remain in their named volumes. Use the same Compose project name and folder to reconnect to those volumes.
 - `docker compose up --build` rebuilds after a code change.
 - `docker compose logs setup app scheduler` shows startup, errors and billing results. Match a server error by its `request_id`.
-- The [standalone demo](demo.md#startup-options) uses a separate Compose project and its own shutdown command. Stop it before using port 8090 for the combined launch.
+- Each [demo-only option](demo.md#startup-options) uses a separate Compose project. Stop it with the matching Compose files before reusing port 8090.
 
 `sh scripts/ci.sh` runs the service and demo smoke tests in separate temporary projects. It needs a POSIX shell. The GitHub Actions workflow runs the same script.
 

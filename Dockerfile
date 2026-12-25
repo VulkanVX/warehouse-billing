@@ -31,5 +31,21 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     && rm -rf /var/lib/apt/lists/*
 USER www-data
 
+# The optional service and its isolated demo use the same locked worker runtime.
+FROM runtime AS resident
+USER root
+WORKDIR /opt/tpe-runtime
+COPY TheoreticalPerformanceEngine/php/runtime/composer.json TheoreticalPerformanceEngine/php/runtime/composer.lock ./
+RUN composer install --prefer-dist --no-interaction --no-progress --no-dev --no-plugins --no-scripts --optimize-autoloader \
+    && rm -rf /tmp/composer \
+    && php -r 'exit(extension_loaded("pcntl") && extension_loaded("posix") ? 0 : 1);'
+COPY TheoreticalPerformanceEngine/php/runtime/worker.php TheoreticalPerformanceEngine/php/runtime/start.sh TheoreticalPerformanceEngine/php/runtime/health.php ./
+WORKDIR /srv/warehouse
+USER www-data
+CMD ["sh", "/opt/tpe-runtime/start.sh"]
+
+FROM playground AS optimized_demo
+COPY --from=resident /opt/tpe-runtime /opt/tpe-runtime
+
 # The normal build stays on the original runtime without the demo-only client.
 FROM runtime AS service

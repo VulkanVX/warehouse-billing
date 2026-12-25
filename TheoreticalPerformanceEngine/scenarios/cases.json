@@ -1,0 +1,585 @@
+{
+  "sourceHash": "f33111f2f3ba6f2da4a8c274381544a2bcef102e931bb1ef57016f91fe53b345",
+  "example": [
+    [
+      "Austėja",
+      10000,
+      [
+        [
+          "arrived",
+          2000
+        ],
+        [
+          "arrived",
+          1500
+        ],
+        [
+          "problem",
+          5000
+        ]
+      ]
+    ],
+    [
+      "Mantas",
+      5000,
+      [
+        [
+          "arrived",
+          8000
+        ]
+      ]
+    ],
+    [
+      "Ieva",
+      0,
+      [
+        [
+          "ordered",
+          1200
+        ],
+        [
+          "problem",
+          800
+        ]
+      ]
+    ],
+    [
+      "Jonas",
+      1200,
+      [
+        [
+          "arrived",
+          1200
+        ]
+      ]
+    ]
+  ],
+  "cases": [
+    {
+      "why": "ack",
+      "title": "When PostgreSQL commits but the API returns 503",
+      "steps": [
+        {
+          "do": "time",
+          "to": "due"
+        },
+        {
+          "do": "http",
+          "method": "POST",
+          "path": "/clients/2/top-up",
+          "key": "recover-30",
+          "body": "{\"amount\":\"30.00\"}",
+          "loseAck": true
+        },
+        "again"
+      ]
+    },
+    {
+      "why": "open",
+      "title": "Mantas has €50, and an €80 order has arrived.",
+      "steps": [
+        {
+          "do": "time",
+          "to": "due"
+        }
+      ]
+    },
+    {
+      "why": "topup",
+      "title": "Mantas has €50, and an €80 order has arrived.",
+      "steps": [
+        {
+          "do": "time",
+          "to": "due"
+        },
+        {
+          "do": "http",
+          "method": "POST",
+          "path": "/clients/2/top-up",
+          "key": "pay-30",
+          "body": "{\"amount\":\"30.00\"}"
+        }
+      ]
+    },
+    {
+      "why": "oldest",
+      "title": "Ieva has no money and two orders: €12 and €8.",
+      "steps": [
+        {
+          "do": "status",
+          "order": 5,
+          "status": "arrived"
+        },
+        {
+          "do": "time",
+          "to": "due"
+        },
+        {
+          "do": "status",
+          "order": 6,
+          "status": "arrived"
+        },
+        {
+          "do": "time",
+          "to": "due"
+        },
+        {
+          "do": "http",
+          "method": "POST",
+          "path": "/clients/3/top-up",
+          "key": "pay-a",
+          "body": "{\"amount\":\"10.00\"}"
+        },
+        {
+          "do": "http",
+          "method": "POST",
+          "path": "/clients/3/top-up",
+          "key": "pay-b",
+          "body": "{\"amount\":\"10.00\"}"
+        }
+      ]
+    },
+    {
+      "why": "reserve",
+      "title": "Mantas has €50, and an €80 order has arrived.",
+      "steps": [
+        {
+          "do": "time",
+          "to": "due"
+        },
+        {
+          "do": "http",
+          "method": "POST",
+          "path": "/clients/2/charge",
+          "key": "charge-20",
+          "body": "{\"amount\":\"20.00\"}"
+        }
+      ]
+    },
+    {
+      "why": "cents",
+      "title": "Ieva has nothing. In floating point, 0.10 + 0.20 is 0.30000000000000004.",
+      "steps": [
+        {
+          "do": "http",
+          "method": "POST",
+          "path": "/clients/3/top-up",
+          "key": "dime",
+          "body": "{\"amount\":\"0.10\"}"
+        },
+        {
+          "do": "http",
+          "method": "POST",
+          "path": "/clients/3/top-up",
+          "key": "two-dimes",
+          "body": "{\"amount\":\"0.20\"}"
+        },
+        {
+          "do": "http",
+          "method": "POST",
+          "path": "/clients/3/charge",
+          "key": "exact",
+          "body": "{\"amount\":\"0.30\"}"
+        }
+      ]
+    },
+    {
+      "why": "once",
+      "title": "Three customers have orders that arrived.",
+      "steps": [
+        {
+          "do": "time",
+          "to": "due"
+        },
+        {
+          "do": "bill"
+        },
+        {
+          "do": "bill"
+        }
+      ]
+    },
+    {
+      "why": "problem",
+      "title": "Austėja’s €50 order has a problem.",
+      "steps": [
+        {
+          "do": "time",
+          "to": "due"
+        },
+        {
+          "do": "status",
+          "order": 3,
+          "status": "arrived"
+        },
+        {
+          "do": "time",
+          "to": "due"
+        }
+      ]
+    },
+    {
+      "why": "weekly",
+      "title": "It’s Monday morning, five minutes before billing.",
+      "steps": [
+        {
+          "do": "fault",
+          "name": "service",
+          "on": true
+        },
+        {
+          "do": "time",
+          "to": "due"
+        },
+        {
+          "do": "time",
+          "to": "+180"
+        },
+        {
+          "do": "fault",
+          "name": "service",
+          "on": false
+        },
+        {
+          "do": "time",
+          "to": "+5"
+        }
+      ]
+    },
+    {
+      "why": "lock",
+      "title": "Austėja has €100. The app sends two €80 charges at once.",
+      "steps": [
+        {
+          "do": "twice",
+          "client": 1,
+          "amount": "80.00",
+          "keys": [
+            "tap-1",
+            "tap-2"
+          ]
+        }
+      ]
+    },
+    {
+      "why": "key",
+      "title": "Mantas has €50 and an €80 order. The phone has a weak signal.",
+      "steps": [
+        {
+          "do": "time",
+          "to": "due"
+        },
+        {
+          "do": "http",
+          "method": "POST",
+          "path": "/clients/2/top-up",
+          "key": "pay-30",
+          "body": "{\"amount\":\"30.00\"}",
+          "lost": true
+        },
+        "again",
+        {
+          "do": "http",
+          "method": "POST",
+          "path": "/clients/2/top-up",
+          "key": "pay-30",
+          "body": "{\"amount\":\"31.00\"}"
+        }
+      ]
+    },
+    {
+      "why": "key",
+      "title": "When the same payment is sent twice by mistake",
+      "steps": [
+        {
+          "do": "http",
+          "method": "POST",
+          "path": "/clients/1/charge",
+          "key": "order-77",
+          "body": "{\"amount\":\"30.00\"}"
+        },
+        "again",
+        {
+          "do": "http",
+          "method": "POST",
+          "path": "/clients/1/charge",
+          "key": null,
+          "body": "{\"amount\":\"30.00\"}"
+        },
+        "again"
+      ]
+    },
+    {
+      "why": "strict",
+      "title": "Austėja has €100. The app sends amounts that aren’t clear.",
+      "steps": [
+        {
+          "do": "http",
+          "method": "POST",
+          "path": "/clients/1/charge",
+          "key": "odd-1",
+          "body": "{\"amount\":\"1.005\"}"
+        },
+        {
+          "do": "http",
+          "method": "POST",
+          "path": "/clients/1/charge",
+          "key": "odd-2",
+          "body": "{\"amount\":\"-5\"}"
+        },
+        {
+          "do": "http",
+          "method": "POST",
+          "path": "/clients/1/charge",
+          "key": "odd-3",
+          "body": "{\"amount\":\"1,50\"}"
+        },
+        {
+          "do": "http",
+          "method": "POST",
+          "path": "/clients/1/charge",
+          "key": "clear",
+          "body": "{\"amount\":\"1.50\"}"
+        }
+      ]
+    },
+    {
+      "why": "cursor",
+      "title": "Ieva has two invoices. The app shows one per page.",
+      "steps": [
+        {
+          "do": "status",
+          "order": 5,
+          "status": "arrived"
+        },
+        {
+          "do": "bill"
+        },
+        {
+          "do": "status",
+          "order": 6,
+          "status": "arrived"
+        },
+        {
+          "do": "bill"
+        },
+        {
+          "do": "http",
+          "method": "GET",
+          "path": "/clients/3?limit=1"
+        },
+        {
+          "do": "http",
+          "method": "GET",
+          "path": "/clients/3?limit=1&cursor=__CURSOR__"
+        },
+        {
+          "do": "http",
+          "method": "GET",
+          "path": "/clients/2?limit=1&cursor=__CURSOR__"
+        }
+      ]
+    },
+    {
+      "why": "atomic",
+      "title": "Mantas needs €30 more for his invoice.",
+      "steps": [
+        {
+          "do": "time",
+          "to": "due"
+        },
+        {
+          "do": "fault",
+          "name": "crash",
+          "on": true
+        },
+        {
+          "do": "http",
+          "method": "POST",
+          "path": "/clients/2/top-up",
+          "key": "pay-30",
+          "body": "{\"amount\":\"30.00\"}"
+        },
+        "again"
+      ]
+    },
+    {
+      "why": "f1",
+      "title": "Monday’s billing is five minutes away.",
+      "steps": [
+        {
+          "do": "fault",
+          "name": "crash",
+          "on": true
+        },
+        {
+          "do": "time",
+          "to": "due"
+        },
+        {
+          "do": "time",
+          "to": "+5"
+        }
+      ]
+    },
+    {
+      "why": "f2",
+      "title": "Mantas is about to add €30.",
+      "steps": [
+        {
+          "do": "fault",
+          "name": "database",
+          "on": true
+        },
+        {
+          "do": "http",
+          "method": "POST",
+          "path": "/clients/2/top-up",
+          "key": "pay-30",
+          "body": "{\"amount\":\"30.00\"}"
+        },
+        {
+          "do": "fault",
+          "name": "database",
+          "on": false
+        },
+        "again"
+      ]
+    },
+    {
+      "why": "f3",
+      "title": "When one client’s records are locked",
+      "steps": [
+        {
+          "do": "fault",
+          "name": "lock",
+          "on": true,
+          "client": 2
+        },
+        {
+          "do": "time",
+          "to": "due"
+        },
+        {
+          "do": "fault",
+          "name": "lock",
+          "on": false,
+          "client": 2
+        },
+        {
+          "do": "time",
+          "to": "+5"
+        }
+      ]
+    },
+    {
+      "why": "f3",
+      "title": "When one client’s records are damaged",
+      "clients": [
+        [
+          "Austėja",
+          10000,
+          [
+            [
+              "arrived",
+              2000
+            ],
+            [
+              "arrived",
+              1500
+            ],
+            [
+              "problem",
+              5000
+            ]
+          ]
+        ],
+        [
+          "Mantas",
+          5000,
+          [
+            [
+              "arrived",
+              8000
+            ]
+          ]
+        ],
+        [
+          "Rasa",
+          10000,
+          [
+            [
+              "arrived",
+              "9223372036854775807"
+            ],
+            [
+              "arrived",
+              2500
+            ]
+          ]
+        ],
+        [
+          "Jonas",
+          1200,
+          [
+            [
+              "arrived",
+              1200
+            ]
+          ]
+        ]
+      ],
+      "steps": [
+        {
+          "do": "time",
+          "to": "due"
+        },
+        {
+          "do": "status",
+          "order": 5,
+          "status": "problem"
+        },
+        {
+          "do": "time",
+          "to": "+5"
+        }
+      ]
+    },
+    {
+      "why": "f4",
+      "title": "Someone changes Mantas’s balance by hand.",
+      "steps": [
+        {
+          "do": "books"
+        },
+        {
+          "do": "tamper",
+          "client": 2,
+          "balance": "500.00"
+        },
+        {
+          "do": "books"
+        }
+      ]
+    },
+    {
+      "why": "rules",
+      "title": "Austėja’s €20 order has arrived.",
+      "steps": [
+        {
+          "do": "time",
+          "to": "due"
+        },
+        {
+          "do": "status",
+          "order": 1,
+          "status": "problem"
+        },
+        {
+          "do": "remove",
+          "order": 1
+        }
+      ]
+    }
+  ]
+}

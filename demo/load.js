@@ -131,7 +131,7 @@ const openLiveLoad = (() => {
             <fieldset disabled>
                 <button id="weekly-load" data-kind="weekly">${glyph('monday',24)}<span>Weekly billing · 10,000 payments
                     <small>150,000 clients · 6,000,000 orders · 4 concurrent HTTP streams</small></span>${icons.next}</button>
-                <p class="weekly-note">Run 5,000 top-ups and 5,000 charges during weekly billing with the regular optimized Laravel service. This fixed run uses a separate PostgreSQL instance with persistent disk storage. Allow several minutes and extra disk space. You can stop early.</p>
+                <p class="weekly-note"><b>${stacks[pageStack].name}</b> · Run 5,000 top-ups and 5,000 charges during weekly billing. This fixed run uses a separate PostgreSQL instance with persistent disk storage. Allow several minutes and extra disk space. You can stop early.</p>
                 <p class="lead quick"><b>Payment scenarios</b> · 4 HTTP workers. Two extra workers start for the run and stop afterwards. Each run has its own 100 wallets at €100 each. Your playground stays unchanged.</p>
                 <div class="line"><b>HTTP requests</b><div class="sizes" role="group" aria-label="Request count">
                 ${[100,1000,10000].map(n => `<button data-size="${n}" aria-pressed="${n === size}">${count(n)}</button>`).join('')}</div></div>
@@ -235,6 +235,9 @@ const openLiveLoad = (() => {
                     <div class="facts">${metric('Receipts',count(totals.receipts))}${metric('Wallet entries',count(totals.entries))}${metric('Balance','€'+totals.balance)}</div>
                     ${slowest ? `<div class="trace"><details class="execution"><summary>Slowest request · ${slowest.ms.toFixed(2)} ms</summary>${renderTrace.operation(slowest)}</details></div>` : ''}`;
             } catch (e) {
+                // Losing the progress response does not imply the server stopped.
+                // Ask the original controller to cancel once. Never resume on another stack.
+                if (session && (!report || report.state === 'running')) cancel();
                 status.textContent = 'Run interrupted · unverified';
                 warning.textContent = e.message;
             } finally {

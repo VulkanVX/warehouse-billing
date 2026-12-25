@@ -1,0 +1,26 @@
+# Resident API and optional scheduled billing acceleration. Apply to compose.yaml.
+# The same project keeps its original PostgreSQL volume and application key.
+services:
+  scheduler:
+    environment:
+      TPE_WEEKLY: "${TPE_WEEKLY:-1}"
+      TPE_WEEKLY_WORKERS: "${TPE_WEEKLY_WORKERS:-5}"
+  app:
+    build:
+      context: .
+      target: resident
+    environment:
+      TPE_PROTECTED: "1"
+      TPE_WEEKLY: "${TPE_WEEKLY:-1}"
+      TPE_WEEKLY_WORKERS: "${TPE_WEEKLY_WORKERS:-5}"
+      TPE_WORKERS: "${TPE_WORKERS:-4}"
+      TPE_BEARER: "${TPE_BEARER:?Set a private token for the resident API}"
+      APP_CONFIG_CACHE: /srv/warehouse/storage/framework/http-config.php
+      PGCONNECT_TIMEOUT: "4"
+      PGOPTIONS: "-c statement_timeout=60000 -c lock_timeout=4000 -c idle_in_transaction_session_timeout=65000"
+    stop_signal: SIGQUIT
+    stop_grace_period: 75s
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    healthcheck:
+      test: ["CMD", "php", "/opt/tpe-runtime/health.php"]

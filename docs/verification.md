@@ -20,10 +20,10 @@ sh scripts/ci.sh
 
 On Windows, use a WSL terminal with Docker integration. The scripts use unique project names, loopback ports allocated by Docker and fresh databases. Keep Compose file and project overrides unset. The test scripts remove only their own temporary projects on exit. The local procedure is also the command run by Actions.
 
-1. Validate both Compose files and build the app. Wait for PostgreSQL, the migration and seeding job, then API health.
+1. Validate the default, demo-only and dual-demo Compose configurations and build the app. Wait for PostgreSQL, the migration and seeding job, then API health.
 2. Run the HTTP and billing smoke checks, standard PHPUnit suites and the three scale datasets including replay. Recreate and reseed the throwaway test database.
 3. Reconcile, restart PostgreSQL with the HTTP workers still running and check keyed replay. Restart the entire stack with its volumes and verify persistence, replay and reconciliation again.
-4. Start the combined project on two fresh loopback ports. Bill the regular sample customers and save the API response for client 2. Verify isolated demo sessions, real HTTP traces, simultaneous wallet waits, rollback on connection loss, post-commit recovery, replay, reset and closure.
+4. Start the combined project on two fresh loopback ports. Verify that the gateway identifies Traditional at `/` and TPE at `/tpe/`. Bill the regular sample customers and save the API response for client 2. Check both demos for isolated sessions, real HTTP traces, simultaneous wallet waits, rollback on connection loss, post-commit recovery, replay, reset and closure.
 5. Exercise the short scenarios with current and legacy controls. Check the two default workers, four-way load, committed receipts before polling, queued cancellation, stable reads, financial checks and trace timings. Cancel a weekly workload during setup and require its database and private workers to be gone before the terminal status is returned. Confirm that the regular client response still matches byte for byte.
 
 Run the demo checks alone with `sh scripts/demo-smoke.sh`. To include the entire six-million-order run, use `WEEKLY_FULL=1 sh scripts/demo-smoke.sh`. This additionally checks full payment overlap, all three latency percentiles, HTTP trace examples and reconciliation. The [browser walkthrough](demo.md#weekly-billing-with-10000-payments) uses the same server job.

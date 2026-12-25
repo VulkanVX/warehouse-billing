@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Billing;
 
 use App\Shared\ClientTransaction;
+use Illuminate\Support\Facades\DB;
+use PDO;
 use PDOException;
+use RuntimeException;
 
 final readonly class InvoiceBatch
 {
@@ -13,13 +16,20 @@ final readonly class InvoiceBatch
         private ClientTransaction $transaction,
         private IssueInvoice $issue,
         private SettleOpenInvoices $settle,
+        private bool $directLinks = false,
+        private ?PDO $owner = null,
     ) {}
+
+    public function scheduled(PDO $owner): self
+    {
+        return new self($this->transaction, $this->issue, $this->settle, WeeklyWorkers::directLinks(), $owner);
+    }
 
     /**
      * @param iterable<array<int, int>> $pages Client IDs mapped to already-counted open invoices.
      * @param positive-int $transactionSize Maximum wallets to lock together, including deferred work.
      */
-    public function process(iterable $pages, int $transactionSize = CandidateClients::PAGE_SIZE): array
+    public function process(iterable $pages, int $transactionSize = CandidateClients::PAGE_SIZE, ?WeeklyWorkers $workers = null): array
     {
         $summary = [
             'clients' => 0, 'issued' => 0, 'paid' => 0, 'open' => 0,
@@ -29,7 +39,11 @@ final readonly class InvoiceBatch
         foreach ($pages as $page) {
             $summary['clients'] += count($page);
             $summary['open'] += array_sum($page);
-            foreach (array_chunk(array_keys($page, 0, true), $transactionSize) as $ids) {
+            $groups = array_chunk(array_keys($page, 0, true), $transactionSize);
+            if ($workers && $workers->dispatch($groups, $this, $summary, $busy)) {
+                continue;
+            }
+            foreach ($groups as $ids) {
                 $this->apply($ids, $summary, $busy);
             }
         }
@@ -55,7 +69,7 @@ final readonly class InvoiceBatch
      * Bill a group in one transaction. If any record in it is at fault, bill its
      * clients one by one, so a damaged client can only ever stop itself.
      */
-    private function apply(array $ids, array &$summary, ?array &$busy = null): void
+    public function apply(array $ids, array &$summary, ?array &$busy = null): void
     {
         if (! $ids) {
             return;
@@ -95,12 +109,15 @@ final readonly class InvoiceBatch
     public function execute(array $clientIds, bool $skipBusy = false): array
     {
         return $this->transaction->runMany($clientIds, function (array $rows) use ($clientIds): array {
+            if ($this->owner && DB::connection()->getPdo() !== $this->owner) {
+                throw new RuntimeException('Lost the weekly session.');
+            }
             $locked = array_column($rows, 'id');
             $skipped = count($locked) === count($clientIds) ? [] : ['busy' => array_values(array_diff($clientIds, $locked))];
             if (! $locked) {
                 return ['issued' => 0, 'paid' => 0, 'open' => 0, 'collected' => '0.00'] + $skipped;
             }
-            $issued = $this->issue->execute($locked);
+            $issued = $this->issue->execute($locked, $this->directLinks);
             $payment = $this->settle->execute($locked);
 
             return [

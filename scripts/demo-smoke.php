@@ -257,11 +257,20 @@ function checkDecisionGuide(string $offline, string $live): void
 
 $live = callDemo('/');
 check(json_decode(callDemo('/ready'), true) === ['demo' => 'warehouse-billing'], 'standalone demo readiness');
+$profile = getenv('TPE_DEMO') === '1' ? 'optimized' : 'traditional';
+foreach ([callDemo('/ready?stack=1'), callDemo('/ready', from: 'null')] as $probe) {
+    check(json_decode($probe, true) === ['demo' => 'warehouse-billing', 'stack' => $profile], 'read-only stack discovery');
+}
+callDemo('/start', input: [], status: 403, from: 'null');
 $offline = callDemo('/offline');
 check(str_contains($live, 'window.DB_LIVE=true'), 'live page');
 check(! str_contains($offline, 'window.DB_LIVE=true'), 'offline page');
-check(str_contains($offline, "pre('docker compose up')"), 'standalone setup uses the default Compose command');
+check(str_contains($offline, "pre('docker compose up')")
+    && str_contains($offline, 'docker compose -f compose.dual.yaml up --build'), 'standalone setup commands');
 foreach ([$live, $offline] as $page) {
+    check(str_contains($page, 'id="what-tpe"') && str_contains($page, 'Theoretical Performance Engine'), 'TPE guide');
+    check(str_contains($page, 'id="stack-toggle"') && str_contains($page, 'data-stack="optimized"')
+        && str_contains($page, 'data-stack="traditional"'), 'live choices on both pages');
     check(str_contains($page, 'id="offline-demo"') && str_contains($page, 'id="live-demo"'), 'both demo modes');
     check(str_contains($page, 'id="tour-progress"'), 'recorded tour progress');
 }
