@@ -411,6 +411,11 @@ td select.tag:hover{background:#dfeceb}
 @media(max-width:560px){.form label{grid-template-columns:1fr}.form label small{grid-column:1}}
 /* Keep the mode switch in the same position while the offline activities wrap. */
 #decisions{font-size:12px;padding:6px 10px;color:#c5d9de}
+/* The recorded data can still be downloading after the header has been parsed. */
+#startup~*{visibility:hidden}
+.opening{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:16px;background:#f1f5f6}
+.opening button{min-height:40px;color:white;background:var(--teal)}
+.opening button:hover:enabled{background:#005e4b}
 #offline-view{position:fixed;inset:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;border-radius:0;overflow:hidden}
 #offline-view iframe{display:block;width:100%;height:100%;border:0}
 html:has(#offline-view[open]){overflow:hidden;scrollbar-gutter:auto}
@@ -441,6 +446,7 @@ html:has(#offline-view[open]){overflow:hidden;scrollbar-gutter:auto}
 #live-setup a{color:var(--blue)}
 </style></head>
 <body>
+<div id="startup" class="opening"><span role="status">Loading Warehouse Billing…</span><noscript>Enable JavaScript to run the demo.</noscript></div>
 <div class="page-head"><header><div class="wrap bar">
 <div class="brand"><svg viewBox="0 0 42 46" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"><path d="M3 12 21 3 39 12 21 21ZM3 12v21l18 10 18-10V12M21 21v22M12 7l18 10v10"/></g></svg>Warehouse Billing</div>
 <nav class="switch" aria-label="Demo mode"><button id="offline-demo">Offline demo</button><button id="live-demo">Live demo</button></nav>
@@ -2584,7 +2590,7 @@ for(const box of [$('#dialog'),overlay])box.onclick=e=>{
  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)box.close();
 };
 document.addEventListener('keydown',e=>{
- if(overlay.open)return;
+ if(overlay.open||$('#offline-view')?.open)return;
  if(e.key==='Escape'&&!$('#history').hidden){closeRequest();$('#log').focus();return}
  if(e.key==='Escape'&&!$('#request-panel').hidden){closeRequest();$('#technical').focus();return}
  if($('#dialog').open||running||e.repeat||e.ctrlKey||e.altKey||e.metaKey||e.target.matches('select,input')||e.target.closest('#request-panel,#history'))return;
@@ -3188,14 +3194,23 @@ if(live){
    view=document.createElement('dialog');
    view.id='offline-view';
    view.setAttribute('aria-label','Offline demo');
-   view.onclose=()=>{if(view.isConnected)view.querySelector('iframe').contentWindow?.pause?.();checkConnection()};
-   view.innerHTML='<iframe title="Offline demo" src="/offline"></iframe>';
-   const frame=view.firstChild;
+   view.innerHTML='<div class="opening"><span role="status">Loading offline demo…</span><button type="button">Back to live demo</button></div><iframe hidden title="Offline demo" src="/offline"></iframe>';
+   const frame=view.querySelector('iframe'),loading=view.querySelector('.opening');
+   loading.querySelector('button').onclick=()=>view.close();
+   view.onclose=()=>{
+    if(view.open)return;
+    if(frame.hidden)view.remove(); // Cancel an unfinished download. Keep a ready tour for the next visit.
+    else frame.contentWindow?.pause?.();
+    checkConnection();
+   };
    frame.onload=()=>{
-    if(!frame.contentDocument?.querySelector('#offline-demo[aria-pressed=true]')){
+    if(!view.open||!view.isConnected)return;
+    if(!frame.contentDocument?.querySelector('#tour-progress[aria-valuetext]')){
      view.close();view.remove();
      modal('Offline demo unavailable','<p>Check that Docker is running, or open demo/index.html from your extracted folder.</p>');
+     return;
     }
+    loading.remove();frame.hidden=false;frame.focus();
    };
    document.body.append(view);
   }
@@ -3250,6 +3265,7 @@ if(live){
   $('#check-demo').focus();
  };
 }
+$('#startup').remove();
 restart(live?'play':'short').then(()=>{if(location.hash==='#decisions')decisions()});
 
 </script>

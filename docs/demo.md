@@ -36,6 +36,8 @@ If the check fails or takes over four seconds, the file shows the Docker command
 
 ## Offline walkthrough
 
+The first switch from the live page loads the recorded tour. If it takes a while, choose **Back to live demo** or press **Esc** to cancel and try again. Once the tour opens, **Live demo** returns to the same warehouse. Switching back resumes your tour.
+
 Choose **Offline demo** in the [live demo](http://127.0.0.1:8090/), open [demo/index.html](../demo/index.html) from the extracted project or [download the single HTML file](https://github.com/VulkanVX/warehouse-billing/releases/latest/download/warehouse-billing-demo.html). Opening the file offline needs no Docker. Live execution requires the [source project and local containers](#start).
 
 **Short tour** and **Full tour** replay 12 and 61 recorded steps. Select a numbered action icon on the progress bar to jump or click a table row to highlight its changes. **Next** walks through the parts of a step before moving on. **Simulation** runs a local JavaScript model.
