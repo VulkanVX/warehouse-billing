@@ -25,7 +25,7 @@ final class GenerateInvoices extends Command
         try {
             $summary = $this->option('if-due') ? $weekly->run() : $billing->process($candidates->scan());
         } catch (Throwable $error) {
-            // Previous pages may already have committed.
+            // Previous groups may already have committed, even within this scan page.
             $this->reportFailure('Billing run', BillingInvariant::reason($error));
             if ($this->option('json')) {
                 $this->line(json_encode(['complete' => false, 'code' => 'billing_interrupted'], JSON_THROW_ON_ERROR));

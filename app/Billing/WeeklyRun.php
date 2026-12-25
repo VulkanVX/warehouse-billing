@@ -17,6 +17,9 @@ final readonly class WeeklyRun
 {
     private const int LOCK = 7_240_800;
 
+    // Keep scanning 500 candidates at a time, but release wallet locks sooner.
+    public const int WALLETS_PER_TRANSACTION = 100;
+
     public function __construct(private CandidateClients $candidates, private InvoiceBatch $billing) {}
 
     public static function dueAt(): CarbonImmutable
@@ -45,8 +48,9 @@ final readonly class WeeklyRun
 
             // No row means the run never finished, so scan everyone. Otherwise retry
             // only the clients that failed, including any new arrivals for them.
-            $summary = $this->billing->process($pending === null ? $this->candidates->scan() : $this->failed($pending));
-            // Laravel can reconnect between pages. Check ownership inside a short
+            $pages = $pending === null ? $this->candidates->scan() : $this->failed($pending);
+            $summary = $this->billing->process($pages, self::WALLETS_PER_TRANSACTION);
+            // Laravel can reconnect between groups. Check ownership inside a short
             // transaction so the checkpoint itself cannot retry on a new session.
             DB::transaction(function () use ($owner, $due, $summary) {
                 if (DB::connection()->getPdo() !== $owner) {

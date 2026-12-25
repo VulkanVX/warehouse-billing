@@ -68,7 +68,7 @@ function weeklyLoad(bool $full = false): void
         $exists->execute(['weekly_'.$id]);
         check(! $exists->fetchColumn(), 'weekly database released before terminal result');
         checkWorkers(2);
-        check($run['total'] === 10000, 'weekly payment target');
+        check($run['total'] === 10000 && $run['wallets_per_transaction'] === 100, 'weekly payment and wallet limits');
         if ($full) {
             check($run['state'] === 'complete' && $run['verified'] && $run['overlap']
                 && $run['sent'] === 10000 && $run['paid'] === 150000, 'verified concurrent weekly run');
@@ -82,6 +82,9 @@ function weeklyLoad(bool $full = false): void
                 && $run['latency'] === ['p50' => $times[4999], 'p95' => $times[9499], 'p99' => $times[9899]],
                 'weekly latency percentiles and slowest request');
             foreach ([$run['examples']['charge'], $run['examples']['top-up'], $run['sample']] as $op) {
+                $lockMs = array_column($op['events'], 'ms', 'label')['Lock wallets in client order'];
+                check(is_numeric($run['wallet_query_max_ms']) && $run['wallet_query_max_ms'] >= $lockMs,
+                    'weekly maximum includes the example wallet query');
                 $reply = json_decode($op['body'], true, flags: JSON_THROW_ON_ERROR);
                 $events = array_column($op['events'], 'label');
                 check($op['status'] === 200 && $op['posting']['after'] === $reply['balance']

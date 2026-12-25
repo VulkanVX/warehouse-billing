@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Billing\WeeklyRun;
 use App\Shared\EurAmount;
 use Symfony\Component\Process\Process;
 
@@ -16,6 +17,7 @@ final class WeeklyDemo
     private array $env;
     private PDO $db;
     private array $report = [
+        'wallets_per_transaction' => WeeklyRun::WALLETS_PER_TRANSACTION,
         'state' => 'running', 'phase' => 'preparing', 'queued' => false, 'sent' => 0, 'total' => 10000,
         'orders' => 0, 'paid' => 0, 'ms' => 0, 'weekly_ms' => 0, 'verified' => false, 'overlap' => null,
     ];

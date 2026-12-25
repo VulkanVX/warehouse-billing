@@ -56,6 +56,7 @@ const openLiveLoad = (() => {
             <h3>Run times</h3>
             <div class="facts times">${['Payment window','Weekly command','Server elapsed'].map(t => metric(t, '—')).join('')}</div>
             <p class="label">The payment window runs inside the weekly command. Server elapsed includes setup and verification. Browser elapsed includes the latest progress check.</p>
+            <p class="wallet-info label" hidden></p>
             <p class="coverage"></p>
             <h3 class="inspect-title" hidden>Backend request breakdown</h3>
             <div class="trace"></div>
@@ -79,8 +80,16 @@ const openLiveLoad = (() => {
             const done = r.state === 'complete', t = r.totals;
             const verified = done && r.verified === true && r.overlap === true && r.sent === r.total && !!t;
             const phase = r.queued ? 'queued' : r.phase;
+            const info = get('.wallet-info');
+            if (Number.isInteger(r.wallets_per_transaction)) {
+                info.hidden = false;
+                info.textContent = 'Billing locks up to '+count(r.wallets_per_transaction)+' wallets per transaction.'+
+                    (Number.isFinite(r.wallet_query_max_ms)
+                        ? ' Longest payment lock query '+r.wallet_query_max_ms.toFixed(2)+' ms, including any wait.' : '');
+            }
             if (!get('.stop').disabled || r.state !== 'running')
-                get('[role=status]').textContent = 'Weekly billing · '+(phases[phase] ?? 'Preparing');
+                get('[role=status]').textContent = 'Weekly billing · '+(phase === 'billing' && r.sent === r.total
+                    ? 'Payments complete, finishing invoices' : phases[phase] ?? 'Preparing');
             get('.elapsed').textContent = count(r.sent)+' / 10,000 payments · Browser elapsed '+clockText(elapsed);
             update('.orders', r.orders ?? t?.orders);
             update('.paid-count', r.paid);

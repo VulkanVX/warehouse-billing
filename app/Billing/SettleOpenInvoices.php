@@ -42,7 +42,7 @@ final class SettleOpenInvoices
     }
 
     /**
-     * Caller holds the client locks, for either a top-up or a billing page.
+     * Caller holds the client locks, for either a top-up or a billing group.
      * Since totals are positive, affordable running totals are exactly the
      * oldest fully payable invoices. No later invoice can jump a shortfall.
      *

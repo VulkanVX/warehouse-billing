@@ -538,10 +538,10 @@ const Engine=(()=>{
   if(picked.length)crash(s);
   return picked.length;
  }
- // app/Billing/InvoiceBatch.php: one transaction for each page of 500 clients.
- const pages=all=>Array.from({length:Math.ceil(all.length/500)},(_,i)=>all.slice(i*500,i*500+500));
+ // Match the service's 500-candidate scan and smaller weekly write groups.
+ const pages=(all,size=500)=>Array.from({length:Math.ceil(all.length/size)},(_,i)=>all.slice(i*size,(i+1)*size));
  // Long work stops after each piece and says how far it is, so the page can draw meanwhile.
- function* process(s,all){
+ function* process(s,all,transactionSize=500){
   const sum={clients:all.length,issued:0,paid:0,open:all.reduce((n,p)=>n+p.counted,0),failed:0,collected:0n},errors={},busy=[];
   const apply=(ids,waiting)=>{
    if(!ids.length)return;
@@ -559,9 +559,12 @@ const Engine=(()=>{
    }
   };
   const groups=pages(all);
-  for(const [i,page] of groups.entries()){apply(page.filter(p=>!p.counted).map(p=>p.id),busy);yield .15+.85*(i+1)/groups.length}
+  for(const [i,page] of groups.entries()){
+   for(const ids of pages(page.filter(p=>!p.counted).map(p=>p.id),transactionSize))apply(ids,busy);
+   yield .15+.85*(i+1)/groups.length;
+  }
   if(busy.length){
-   const still=[];apply([busy.shift()],null);for(const ids of pages(busy)){apply(ids,still);yield 1}
+   const still=[];apply([busy.shift()],null);for(const ids of pages(busy,transactionSize)){apply(ids,still);yield 1}
    for(const id of still)errors[id]='Client still locked';
   }
   sum.failed=Object.keys(errors).length;sum.collected=format(sum.collected);
@@ -599,7 +602,8 @@ const Engine=(()=>{
   return yield* command(s,function*(){
    const due=dueAt(s),run=s.billing_runs.find(r=>r.due_at===due);
    if(run&&!run.pending.length)return null;
-   const done=yield* process(s,run?run.pending.filter(id=>client(s,id)).map(id=>({id,counted:0})):yield* scan(s));
+   const candidates=run?run.pending.filter(id=>client(s,id)).map(id=>({id,counted:0})):yield* scan(s);
+   const done=yield* process(s,candidates,100);
    const pending=Object.keys(done.errors).map(Number);
    if(run)put(s,'billing_runs',run,{pending});else list(s,'billing_runs').push({due_at:due,pending});
    return done;

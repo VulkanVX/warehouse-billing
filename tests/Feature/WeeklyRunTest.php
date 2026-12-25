@@ -139,7 +139,7 @@ final class WeeklyRunTest extends TestCase
     {
         $this->travelTo(now()->parse(self::MONDAY));
         $this->fundedClientsWithOrders(2);
-        // Replace the PostgreSQL session between the page commit and the checkpoint.
+        // Replace the PostgreSQL session between the wallet commit and the checkpoint.
         $reconnected = false;
         Event::listen(TransactionCommitted::class, function () use (&$reconnected) {
             if (! $reconnected) {
@@ -154,6 +154,57 @@ final class WeeklyRunTest extends TestCase
         self::assertSame(2, DB::table('wallet_entries')->where('kind', 'settlement')->count());
         self::assertSame('0.00', $this->runIfDue()['collected']);
         $this->assertDatabaseCount('invoices', 2);
+        self::assertNull($this->runIfDue());
+    }
+
+    public function test_mid_page_interruption_retries_unbilled_wallets_once(): void
+    {
+        $this->travelTo(now()->parse(self::MONDAY));
+        $this->fundedClientsWithOrders(501);
+        $interrupt = true;
+        Event::listen(TransactionCommitted::class, function () use (&$interrupt) {
+            if ($interrupt) {
+                $interrupt = false;
+                throw new \RuntimeException('Stopped after first group committed');
+            }
+        });
+
+        self::assertSame(['complete' => false, 'code' => 'billing_interrupted'], $this->runIfDue(1));
+        $this->assertDatabaseCount('billing_runs', 0);
+        $this->assertDatabaseCount('invoices', 100);
+        self::assertSame(100, DB::table('wallet_entries')->where('kind', 'settlement')->count());
+        // A newly released wallet can take a payment between the two runs.
+        $url = '/clients/1/top-up';
+        $key = ['Idempotency-Key' => 'mid-page'];
+        $this->postJson($url, ['amount' => '0.01'], $key)->assertOk()->assertJsonPath('balance', '0.01');
+        self::assertSame('401.00', $this->runIfDue()['collected']);
+        self::assertNull($this->runIfDue());
+        $this->postJson($url, ['amount' => '0.01'], $key)->assertOk()->assertJsonPath('balance', '0.01');
+        $this->assertDatabaseCount('request_receipts', 1);
+        $this->assertDatabaseCount('invoices', 501);
+        self::assertSame(501, DB::table('wallet_entries')->where('kind', 'settlement')->count());
+        self::assertSame(1, (int) DB::table('clients')->sum('balance_cents'));
+        $this->artisan('billing:reconcile')->assertSuccessful();
+    }
+
+    public function test_a_large_pending_list_is_retried_in_groups_without_billing_unrelated_clients(): void
+    {
+        $this->travelTo(now()->parse(self::MONDAY));
+        $this->fundedClientsWithOrders(207);
+        DB::table('billing_runs')->insert([
+            'due_at' => WeeklyRun::dueAt()->toIso8601String(),
+            'pending' => json_encode(range(2, 206), JSON_THROW_ON_ERROR),
+        ]);
+        $counts = [];
+        Event::listen(TransactionCommitted::class, function () use (&$counts) {
+            if (DB::table('billing_runs')->value('pending') !== '[]') {
+                $counts[] = DB::table('invoices')->whereNotNull('paid_at')->count();
+            }
+        });
+
+        self::assertSame('205.00', $this->runIfDue()['collected']);
+        self::assertSame([100, 200, 205], $counts);
+        self::assertSame([1, 207], DB::table('orders')->whereNull('invoice_id')->orderBy('client_id')->pluck('client_id')->all());
         self::assertNull($this->runIfDue());
     }
 

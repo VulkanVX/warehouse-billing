@@ -15,8 +15,11 @@ final readonly class InvoiceBatch
         private SettleOpenInvoices $settle,
     ) {}
 
-    /** @param iterable<array<int, int>> $pages Client IDs mapped to already-counted open invoices. */
-    public function process(iterable $pages): array
+    /**
+     * @param iterable<array<int, int>> $pages Client IDs mapped to already-counted open invoices.
+     * @param positive-int $transactionSize Maximum wallets to lock together, including deferred work.
+     */
+    public function process(iterable $pages, int $transactionSize = CandidateClients::PAGE_SIZE): array
     {
         $summary = [
             'clients' => 0, 'issued' => 0, 'paid' => 0, 'open' => 0,
@@ -26,7 +29,9 @@ final readonly class InvoiceBatch
         foreach ($pages as $page) {
             $summary['clients'] += count($page);
             $summary['open'] += array_sum($page);
-            $this->apply(array_keys($page, 0, true), $summary, $busy);
+            foreach (array_chunk(array_keys($page, 0, true), $transactionSize) as $ids) {
+                $this->apply($ids, $summary, $busy);
+            }
         }
 
         // All ready clients have committed. Wait once, without any unrelated
@@ -35,7 +40,7 @@ final readonly class InvoiceBatch
             $this->apply([array_shift($busy)], $summary);
 
             $waiting = [];
-            foreach (array_chunk($busy, CandidateClients::PAGE_SIZE) as $ids) {
+            foreach (array_chunk($busy, $transactionSize) as $ids) {
                 $this->apply($ids, $summary, $waiting);
             }
             foreach ($waiting as $id) {
@@ -47,7 +52,7 @@ final readonly class InvoiceBatch
     }
 
     /**
-     * Bill a page in one transaction. If any record in it is at fault, bill its
+     * Bill a group in one transaction. If any record in it is at fault, bill its
      * clients one by one, so a damaged client can only ever stop itself.
      */
     private function apply(array $ids, array &$summary, ?array &$busy = null): void

@@ -42,6 +42,7 @@ final class WeeklyPayments
         $pool = curl_multi_init();
         $pending = $bodies = $latencies = $examples = [];
         $sample = null;
+        $maxWalletQuery = null;
         try {
             for ($i = 0; $i < self::STREAMS; ++$i) {
                 self::queue($pool, $pending, $id, $i);
@@ -71,6 +72,13 @@ final class WeeklyPayments
                     $bodies[$client] = $op['body'];
                     $op['ms'] = round($op['ms'], 3);
                     $latencies[] = $op['ms'];
+                    // This is elapsed SQL time, including any wait. The slowest
+                    // HTTP response may instead be a worker's first request.
+                    foreach ($op['events'] as $event) {
+                        if (str_contains($event['sql'] ?? '', 'FOR NO KEY UPDATE')) {
+                            $maxWalletQuery = max($maxWalletQuery ?? 0, $event['ms']);
+                        }
+                    }
                     // Capture examples after each stream's first request. Cold
                     // starts still count towards all percentiles and the maximum.
                     if ($i >= self::STREAMS) {
@@ -89,6 +97,7 @@ final class WeeklyPayments
                     $ms = ($now - $start) / 1e6;
                     $latency = self::percentiles($latencies);
                     $stats = compact('sent', 'ms', 'latency', 'examples', 'sample');
+                    $stats['wallet_query_max_ms'] = $maxWalletQuery;
                     $publish($stats);
                     $nextUpdate = $now + 250_000_000;
                 }
