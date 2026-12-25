@@ -32,9 +32,11 @@ If another application uses port 8090, set `$env:DEMO_PORT=8091` in PowerShell o
 
 Only the selected controller receives a payment. Each stack has two private listeners and its own databases. When the other stack is idle, it still uses memory and performs health checks. If both run a load test at once, they compete for CPU and storage.
 
+**[Traditional retest and configuration change](traditional-impact.md)** · The original three pairs showed a 10.7% difference. On unchanged v1.6.1 code, the larger retest measured 23.99 s with TPE stopped and 22.51 s with it idle. Traditional was slower with TPE up in two of eight pairs. These measurements do not show a consistent penalty. The linked report separates this question from the effect of caching Traditional’s startup settings.
+
 On the shared Linux host, two 60-second samples of the gateway and the three extra TPE containers gave the following totals. Working memory is cgroup memory minus inactive file cache. The older 173 MiB / 0.57% observation used a separate 30-second sample.
 
-| Idle footprint | v1.6 | Updated |
+| Idle footprint | v1.6 | v1.6.1 |
 |---|---:|---:|
 | Working memory | 176.3 MiB | 148.0 MiB |
 | Including inactive file cache | 214.9 MiB | 186.7 MiB |
@@ -42,7 +44,7 @@ On the shared Linux host, two 60-second samples of the gateway and the three ext
 
 The default comparison uses 32 MiB of shared buffers and 4 MiB WAL segments in each temporary playground. Smaller segments can rotate more often. Docker health checks run every 30 seconds in steady state, so Docker can take longer to flag an unhealthy container. The visible page keeps its four-second session checks. The permanent TPE demo listeners each load Laravel once without a separate CLI opcode cache. The regular API, disk-backed weekly databases, temporary payment workers and durability settings keep their previous configuration.
 
-**Active demo measurements.** Three alternating pairs per engine ran 10,000 mixed requests through four private HTTP workers. Only the other demo and its two databases were stopped or started between trials. The gateway stayed up. Median server-loop time includes the batch dispatch and final checks. Each run verified receipts, ledger postings and balances.
+**Original active demo measurements, before the Traditional cache change.** Three alternating pairs per engine ran 10,000 mixed requests through four private HTTP workers. Only the other demo and its two databases were stopped or started between trials. The gateway stayed up. Median server-loop time includes the batch dispatch and final checks. Each run verified receipts, ledger postings and balances.
 
 | Active demo | Other stopped | Other idle | p50 ms, stopped → idle | p99 ms, stopped → idle |
 |---|---:|---:|---:|---:|

@@ -41,6 +41,26 @@ def demo_trials():
                 traditional=pair('pairs','traditional'),optimized=pair('candidate-comparison','optimized'))
 
 
+def traditional_trials():
+    study = load('traditional-impact.json')
+    fields = ('elapsed_s', 'p50_ms', 'p95_ms', 'p99_ms', 'peer_cpu_s')
+    output = {}
+    for series, labels, size in [('baseline', 'CB', 8), ('crossover', 'ACB', 4)]:
+        rows = study[series]
+        if len(rows) != len(labels)*size:
+            raise ValueError(f'Unexpected trial count for {series}')
+        result = {}
+        for label in labels:
+            sample = sorted((r for r in rows if r['label'] == label), key=lambda r:r['pair'])
+            if [r['pair'] for r in sample] != list(range(1, size+1)) or not all(
+                    r['requests'] == 10000 and r['verified'] and r['on'] == (label != 'C') for r in sample):
+                raise ValueError('Expected complete, verified and correctly labelled trials')
+            result[label] = {k: statistics.median(r[k] for r in sample) for k in fields}
+            result[label]['runs'] = [r['elapsed_s'] for r in sample]
+        output[series] = result
+    return output
+
+
 def results():
     core = load('core-results.json')
     weekly = load('weekly-results.json')
@@ -54,6 +74,7 @@ def results():
     overhead = [json.loads(row) for row in (study/'demo-overhead.jsonl').read_text().splitlines()]
     data['idle'] = [row['medians'] for row in overhead if 'medians' in row]
     data['demo'] = demo_trials()
+    data['impact'] = traditional_trials()
     for k in ('control','adaptive'):
         for field, value in weekly['medians'][k].items():
             if statistics.median(r[field] for r in weekly['runs'][k]) != value:

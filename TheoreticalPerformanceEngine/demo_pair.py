@@ -22,10 +22,10 @@ SIDES = {"traditional": ["demo", "sandbox", "weekly-db"],
          "optimized": ["tpe-demo", "tpe-sandbox", "tpe-weekly-db"]}
 
 
-def dc(*args):
+def dc(*args, root=ROOT, project=PROJECT):
     return subprocess.check_output(
-        ["docker", "compose", "-p", PROJECT, "-f", "compose.dual.yaml", *args],
-        cwd=ROOT, env=dict(os.environ, DEMO_PORT="0"), text=True).strip()
+        ["docker", "compose", "-p", project, "-f", "compose.dual.yaml", *args],
+        cwd=root, env=dict(os.environ, DEMO_PORT="0"), text=True).strip()
 
 
 def emit(**data):

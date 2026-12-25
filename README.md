@@ -20,7 +20,7 @@ docker compose up
 
 Both demos run the service’s Laravel payment and billing code against separate PostgreSQL databases. Switching starts a fresh warehouse. If the active stack goes offline, the page opens the other stack or a fresh simulation. It never replays interrupted payments.
 
-The selected demo processes each payment. The other demo uses some memory while idle. [Run only one demo or upgrade an installation](docs/demo.md#startup-options) · [Measured overhead](docs/demo.md#cost-of-running-both-demos) · [How isolation works](docs/demo.md#what-runs)
+The selected demo processes each payment. The other demo uses some memory while idle. [Run only one demo or upgrade an installation](docs/demo.md#startup-options) · [Does idle TPE slow Traditional?](docs/traditional-impact.md) · [How isolation works](docs/demo.md#what-runs)
 
 | Try this | Check the result |
 |---|---|

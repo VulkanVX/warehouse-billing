@@ -37,7 +37,9 @@ final class LoadWorkers
                     require 'demo/WeeklyDemo.php';
                     $report = (new WeeklyDemo($admin, $id))->run();
                 } else {
-                    $report = self::withWorkers([8083, 8084], [], fn () => LoadTest::run($admin, $id));
+                    $cache = getenv('DEMO_HTTP_CONFIG');
+                    $env = $cache ? ['APP_CONFIG_CACHE' => $cache] : [];
+                    $report = self::withWorkers([8083, 8084], $env, fn () => LoadTest::run($admin, $id));
                 }
                 break;
             }

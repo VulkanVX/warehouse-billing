@@ -209,6 +209,9 @@ function serverLoad(string $kind, string $balance, bool $cancel = false): void
         $times = $run['latencies'];
         check($ms > 0 && $run['elapsed_ms'] > 0 && count($times) === $sent && min($times) > 0, 'all HTTP timings');
         $sample = $run['sample'];
+    check(in_array('Traditional · cached configuration · fresh database connection',
+        array_column($sample['events'], 'label'), true) === (getenv('TPE_DEMO') !== '1'),
+        'private load worker configuration');
         check($sample['status'] === 200 && $sample['kernel_ms'] > 0
             && abs($sample['ms'] - max($times)) < 0.001
             && in_array('COMMIT', array_column($sample['events'], 'label'), true), 'slowest HTTP trace');
@@ -264,6 +267,10 @@ function checkDecisionGuide(string $offline, string $live): void
 $live = callDemo('/');
 check(json_decode(callDemo('/ready'), true) === ['demo' => 'warehouse-billing'], 'standalone demo readiness');
 $profile = getenv('TPE_DEMO') === '1' ? 'optimized' : 'traditional';
+if ($profile === 'traditional') {
+    $cache = '/srv/warehouse/storage/framework/demo-http.php';
+    check(is_file($cache) && (fileperms($cache) & 0077) === 0, 'private configuration file');
+}
 foreach ([callDemo('/ready?stack=1'), callDemo('/ready', from: 'null')] as $probe) {
     check(json_decode($probe, true) === ['demo' => 'warehouse-billing', 'stack' => $profile], 'read-only stack discovery');
 }
@@ -305,6 +312,9 @@ check($broken['reply']['http'] === 503 && $broken['state']['clients'][1]['balanc
 $paid = $play($credit);
 check($paid['reply']['http'] === 200 && $paid['reply']['body']['balance'] === '0.00', 'credit and settlement');
 check(in_array('COMMIT', array_column($paid['trace'][0]['events'], 'label'), true), 'commit in HTTP trace');
+check(in_array('Traditional · cached configuration · fresh database connection',
+    array_column($paid['trace'][0]['events'], 'label'), true) === ($profile === 'traditional'),
+    'interactive worker configuration');
 $again = $play($credit);
 check($paid['trace'][0]['body'] === $again['trace'][0]['body'] && $paid['state'] === $again['state'], 'exact replay');
 check(! $play(['do' => 'books'])['reply']['violations'], 'reconciliation');
@@ -319,6 +329,12 @@ sort($statuses);
 check($statuses === [200, 409] && $race['state']['clients'][0]['balance_cents'] === '2000', 'concurrent charges');
 check(str_starts_with($race['trace'][0]['events'][0]['label'], '2 PostgreSQL sessions'), 'simultaneous lock waits');
 check(empty($race['state']['invoices']) && $race['state']['clients'][1]['balance_cents'] === '5000', 'session isolation');
+// The same key and customer exist in two different playgrounds. Alternate the
+// sessions on the same worker and verify that each replays only its own debit.
+$other = callDemo('/play', $b, $charge);
+check($other['reply']['http'] === 200 && $other['reply']['body']['balance'] === '19.00', 'isolated receipt namespace');
+check($play($charge)['state'] === $replay['state'], 'original session unchanged after switch');
+check(callDemo('/play', $b, $charge)['state'] === $other['state'], 'second session replay after switch');
 $reset = $play($setup)['state'];
 check($reset['clients'][1]['balance_cents'] === '5000', 'reset');
 foreach (['mixed' => '10000.00', 'repeat' => '10000.50', 'wallet' => '9999.00'] as $kind => $balance) {

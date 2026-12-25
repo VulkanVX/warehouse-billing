@@ -33,9 +33,18 @@ if ($weekly) {
         exit;
     }
 } else {
+    // The configuration snapshot contains the template name, never a user's
+    // session. Select this request's database before opening a fresh connection.
+    if (config('database.connections.pgsql.host') !== 'sandbox' || $app->bound('db.connector.pgsql')) {
+        http_response_code(409);
+        exit;
+    }
     config(['database.connections.pgsql.database' => 'demo_'.$id]);
 }
 $log = new Trace();
+if (! $weekly && $app->configurationIsCached()) {
+    $log->record('Traditional · cached configuration · fresh database connection');
+}
 // Same fault boundary as RequestReplayTest. Only this private worker sees the switch.
 if (! $weekly && isset($_SERVER['HTTP_X_DEMO_LOSE_ACK'])) {
     Event::listen(TransactionCommitting::class, function ($event) use ($log) {
