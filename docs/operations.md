@@ -10,7 +10,7 @@
 
 The summary has `clients`, `issued`, `paid`, `open`, `failed` and `collected`. A failed client gives a nonzero exit code and a log line with its ID. The other clients' work is kept.
 
-If the whole run stops, for example because the database is gone, the output is `{"complete":false,"code":"billing_interrupted"}`. Earlier pages may have committed. The scheduler tries again within five minutes. A retry reports only its own collections.
+If the whole run stops, for example because the database is gone, the output is `{"complete":false,"code":"billing_interrupted"}`. Earlier groups may have committed, even within the current scan page. The scheduler tries again within five minutes. A retry reports only its own collections.
 
 ## HTTP workers and PostgreSQL
 
@@ -26,7 +26,7 @@ The binding lives in [the shared HTTP bootstrap](../bootstrap/http.php) and requ
 
 `billing_runs` holds one row per Monday.
 
-- **No row** means the next check scans the eligible population again. An interruption can leave committed pages. Existing order links and payments prevent rebilling them.
+- **No row** means the next check scans the eligible population again. An interruption can leave committed groups. Existing order links and payments prevent rebilling those clients for the same orders.
 - **A list of client IDs** means only these clients are retried for this week. Their new arrivals can be included. New arrivals for other clients wait for the next scan.
 - **An empty list** closes the week.
 
@@ -39,17 +39,17 @@ A PostgreSQL session advisory lock coordinates scheduled checks. PostgreSQL rele
 - `app/Http` validates requests. `app/Accounts` handles top-ups, charges, stored replies and client history.
 - `ClientTransaction` locks client rows in ID order. `WalletWriter` saves each balance change with its journal entry.
 - `CandidateClients` finds clients with work, 500 at a time. A client with no new arrivals and an unaffordable oldest invoice is only counted.
-- `InvoiceBatch` bills each page in one transaction. If a record on it is at fault, it bills those clients one by one. Clients locked by someone else are retried once at the end.
+- `InvoiceBatch` groups eligible IDs after filtering out clients that only need their open invoices counted. `WeeklyRun` passes a 100-wallet transaction limit, including retries of pending clients and the deferred lock pass. The direct `invoices:generate` command without `--if-due` retains 500. A known record failure falls back to individual clients in the affected group. A systemic failure interrupts the job.
 - `IssueInvoice` adds up and links the same locked orders. `SettleOpenInvoices` pays the oldest affordable invoices.
 - `database/warehouse.sql` holds the tables, constraints and triggers.
 
 ## Consistency and recovery
 
-The service uses PostgreSQL's default READ COMMITTED isolation. A payment first locks its client with FOR NO KEY UPDATE. After a wait, the next statement sees the preceding commit, including a receipt saved under the same key. Separate clients can progress concurrently. Billing acquires wallet locks in ascending order, skips busy wallets on the first pass, and defers them until the other pages have committed. An order lock conflict aborts the page instead of omitting a line. Only recognized record failures trigger individual retries.
+The service uses PostgreSQL's default READ COMMITTED isolation. A payment first locks its client with FOR NO KEY UPDATE. After a wait, the next statement sees the preceding commit, including a receipt saved under the same key. Separate clients can progress concurrently. Billing acquires wallet locks in ascending order, skips busy wallets on the first pass and revisits them after the ready groups commit. If billing locks a wallet first, an incoming payment waits for that transaction to finish. An order lock conflict aborts the affected group to prevent missing invoice lines.
 
 The key belongs to a client across both write routes. Amounts compare in cents. A receipt carries the original body and status for a successful write or business decline. A new intent needs a new key. A timeout, 503 or interrupted connection can leave the outcome unknown. Retry a keyed intent unchanged. Without a key, reconcile against the originating system and wallet history before taking another payment. Only serialization failures and deadlocks trigger automatic transaction retries, up to three attempts. An unknown statement outcome (40003) interrupts billing and maps to HTTP 503 on a payment.
 
-Invoice creation and payment are atomic within a page. A billing summary describes that invocation, including any clients it skipped. It is not a snapshot of all wallets under concurrent traffic. Reconcile after an interruption. Reconciliation detects discrepancies but does not repair them. The journal and constraints do not replace restricted database roles, monitored backups or tested restores.
+Invoice creation and payment are atomic within each transaction group. The weekly limit counts clients, so all of one client's orders and settlements stay together. The weekly advisory lock spans every group and the checkpoint still follows the complete pass. A billing summary describes that invocation, including any clients it skipped. It is not a snapshot of all wallets under concurrent traffic. Reconcile after an interruption. Reconciliation detects discrepancies but does not repair them. The journal and constraints do not replace restricted database roles, monitored backups or tested restores.
 
 ## Next steps for production
 

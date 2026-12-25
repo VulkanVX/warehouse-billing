@@ -18,7 +18,7 @@ Open **[the local playground](http://127.0.0.1:8090/)**. No separate PHP, databa
 2. Leave Mantas and €30 selected. Choose **Add money**, then **Inspect backend**. See the request, Laravel action, SQL timings, commit and five changed records. His balance is now €0.
 3. Choose **Send again**. The saved response comes back with zero changed rows.
 4. Open **Situations** and try the first recovery example. Step through a real commit, an injected confirmation failure and a safe retry. For a race, reset the session, choose Austėja, enter 80 and select **2 charges at once**.
-5. Select **High load → Weekly billing · 10,000 payments**. Watch six million orders load, then see payments and paid invoices rise together. Expand a charge or top-up for the request, response, SQL, wallet movement and receipt. The final screen includes the slowest request, command output and reconciliation. Allow several minutes and free disk space for the [isolated weekly fixture](docs/demo.md#weekly-billing-with-10000-payments).
+5. Select **High load → Weekly billing · 10,000 payments**. Watch six million orders load, then see payments and paid invoices rise together. The weekly command locks up to 100 wallets per transaction. Compare the longest wallet query with the slowest HTTP request, then expand a charge or top-up for SQL, wallet movement and the receipt. Allow several minutes and free disk space for the [isolated weekly fixture](docs/demo.md#weekly-billing-with-10000-payments).
 6. For a smaller test, choose a count under **Payment scenarios**, then **Mixed payments**, **Duplicate requests** or **One busy wallet**.
 
 The demo has its own databases. Restart resets just the current tab. To stop the demo and remove its dedicated weekly volume, run `docker compose -f compose.demo.yaml down -v`. [Demo guide and limitations](docs/demo.md)
@@ -92,7 +92,7 @@ The [original v1.0 offline demo](https://github.com/VulkanVX/warehouse-billing/r
 | Money is stored as whole cents. | Floats can't hold every cent exactly. | Amounts are converted at the API edge. |
 | Every write locks the client's row first. | Two €80 charges on a €100 balance can't both succeed. | Writes for one client wait for each other. Other clients aren't affected. |
 | Billing uses SQL instead of Eloquent. | One statement locks, adds up and links the same orders, so the total always matches the lines. | The queries depend on PostgreSQL. |
-| Billing handles up to 500 clients per transaction. | This amortizes database round trips. [Measured trade-offs](docs/benchmark.md) | A known record failure falls back to one client at a time. Unexpected failures interrupt the run. |
+| Billing scans 500 candidates at a time. Scheduled checks commit up to 100 wallets together. Manual billing keeps the 500-wallet limit. | Smaller weekly transactions release wallet locks sooner for concurrent payments. [Measured trade-offs](docs/weekly-benchmark.md#weekly-transaction-size) | More commits can lengthen the weekly job. A single busy wallet can still delay a payment. |
 | The database also enforces the rules. | Warehouse imports may not go through this code. | There are triggers to maintain. |
 | Every balance change is also written to `wallet_entries`. | `billing:reconcile` can prove each balance from its history. | One extra row per change. |
 | `Idempotency-Key` is optional on both POST routes. | If a reply is lost, sending the same key again can't move the money twice. | Stored replies are kept forever in this demo. |
@@ -102,7 +102,7 @@ The [original v1.0 offline demo](https://github.com/VulkanVX/warehouse-billing/r
 | Event | What happens |
 |---|---|
 | The service is down on Monday morning | The next healthy five-minute check catches up to the latest due Monday. |
-| Billing or the database dies halfway | Finished pages stay, the current one rolls back, and the containers restart. The next check bills the rest. |
+| Billing or the database dies halfway | Committed groups survive even partway through a scan page. Uncommitted work rolls back. The next due check resumes from the remaining work. |
 | A wallet is busy or a known data error affects a client | Billing defers busy wallets and records unresolved clients for retry. A system error can interrupt the whole run. |
 | A connection drops during payment | A 503 or missing response can follow a commit. Retry with the same client, operation, amount and key. Investigate an unkeyed write before repeating it. |
 | Records don't add up | A daily check logs them. The service keeps running for everyone else. |
