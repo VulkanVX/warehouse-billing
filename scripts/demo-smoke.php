@@ -225,12 +225,16 @@ function checkDecisionGuide(string $offline, string $live): void
         'standalone tour and decision data');
     check(str_contains($live, $matches[0]), 'shared live and offline guide');
     $data = json_decode($matches[1], true, flags: JSON_THROW_ON_ERROR);
-    $byKey = $byStep = [];
+    $byKey = $byStep = $tpe = [];
     foreach ($data['decisions']['groups'] as $group) {
         foreach ($group['items'] as $item) {
             $key = $item['key'];
             check(! isset($byKey[$key]), "unique decision $key");
             $byKey[$key] = $item;
+            if (($group['scope'] ?? '') === 'tpe') {
+                check($item['steps'] === [], 'TPE choices have no shared tour steps');
+                $tpe[$key] = true;
+            }
             foreach (['when', 'what', 'why', 'instead', 'trade'] as $field) {
                 check(trim($item[$field]) !== '', "$key has $field");
             }
@@ -240,9 +244,11 @@ function checkDecisionGuide(string $offline, string $live): void
             }
         }
     }
+    check(isset($tpe['switch'], $tpe['tpe-priority'], $tpe['tpe-core']), 'engine choices live in TPE decisions');
     foreach ($byKey as $item) {
         foreach ($item['related'] as $key) {
             check(isset($byKey[$key]), "related decision $key");
+            check(isset($tpe[$item['key']]) || ! isset($tpe[$key]), 'shared explanations stay in the shared guide');
         }
     }
     foreach ([...$data['short'], ...$data['walk']] as $step) {

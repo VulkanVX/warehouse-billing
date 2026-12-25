@@ -14,15 +14,22 @@ services:
 
   sandbox:
     extends: {file: compose.demo.yaml, service: sandbox}
+    # The small playground is cloned on tmpfs. The weekly and regular
+    # databases keep their own disk volumes and PostgreSQL settings.
+    command: ["postgres", "-c", "shared_buffers=32MB"]
+    environment:
+      POSTGRES_INITDB_ARGS: "--wal-segsize=4"
     healthcheck:
-      start_period: 30s
-      interval: 15s
+      start_period: 35s
+      interval: 30s
+      retries: 6
 
   weekly-db:
     extends: {file: compose.demo.yaml, service: weekly-db}
     healthcheck:
-      start_period: 30s
-      interval: 15s
+      start_period: 35s
+      interval: 30s
+      retries: 6
 
   demo:
     networks: [playground, blue]
@@ -44,28 +51,30 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1:8090/ready') === false ? 1 : 0);"]
-      start_period: 30s
-      interval: 15s
+      start_period: 35s
+      interval: 30s
       timeout: 5s
-      retries: 12
+      retries: 6
 
   tpe-sandbox:
     image: postgres:17-bookworm
+    command: ["postgres", "-c", "shared_buffers=32MB"]
     networks:
       resident:
         aliases: [sandbox]
     environment:
       POSTGRES_USER: presenter
       POSTGRES_DB: fixtures
+      POSTGRES_INITDB_ARGS: "--wal-segsize=4"
       POSTGRES_PASSWORD: local-demo-only
     tmpfs:
       - /var/lib/postgresql/data:size=512m
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "presenter", "-d", "fixtures"]
-      start_period: 30s
-      interval: 15s
+      start_period: 35s
+      interval: 30s
       timeout: 4s
-      retries: 45
+      retries: 6
 
   tpe-weekly-db:
     image: postgres:17-bookworm
@@ -80,10 +89,10 @@ services:
       - resident_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "presenter", "-d", "postgres"]
-      start_period: 30s
-      interval: 15s
+      start_period: 35s
+      interval: 30s
       timeout: 4s
-      retries: 45
+      retries: 6
 
   tpe-demo:
     networks: [resident, purple]
@@ -109,10 +118,10 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1:8090/ready') === false ? 1 : 0);"]
-      start_period: 30s
-      interval: 15s
+      start_period: 35s
+      interval: 30s
       timeout: 5s
-      retries: 12
+      retries: 6
 
 volumes:
   resident_data:

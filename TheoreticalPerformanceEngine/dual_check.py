@@ -54,7 +54,17 @@ with sync_playwright() as pw:
         assert not sent
         sel(p,'optimized').click();live('tpe-demo');shot("tpe")
         sel(p,'traditional').click();live('demo');shot("traditional")
+        first_wallet=p.locator('#clients tr[data-client="1"]')
+        expect(first_wallet).to_contain_text('100.00')
+        p.locator('#who').select_option(value='1')
+        p.locator('#amount').fill('5.00')
+        with p.expect_response(url['demo']+'play') as debit:
+            p.locator('#p-charge').click()
+        assert debit.value.json()['reply']['body']['balance']=='95.00'
+        expect(first_wallet).to_contain_text('95.00')
         sel(p,'optimized').click();live('tpe-demo')
+        expect(first_wallet).to_contain_text('100.00')
+        print("PASS Traditional 100 to 95 EUR, then fresh TPE wallet at 100 EUR",flush=True)
         with p.expect_response(url['tpe-demo']+'play') as watch:p.locator('#p-bill').click()
         expect(p.locator('#result')).to_contain_text('3 invoices created')
         with p.expect_response(url['tpe-demo']+'play') as watch:p.get_by_role('button',name='Add money',exact=True).click()

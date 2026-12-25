@@ -532,6 +532,13 @@ html:has(#offline-view[open]){overflow:hidden;scrollbar-gutter:auto}
 #tpe-guide .path p{color:#46616f;font-size:13px}
 #tpe-guide details>summary{color:#4d388a;font-weight:600}
 #tpe-guide .decision-guide .related:empty{display:none}
+.engine-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 12px;line-height:1.5}
+.engine-comparison section{background:#edf5fd;border-left:3px solid #276bae;border-radius:6px;padding:12px 14px}
+.engine-comparison section+section{background:#f3eefb;border-color:#7240bb}
+.engine-comparison b{display:block;color:#17528e;margin-bottom:4px}
+.engine-comparison section+section b{color:#6033a6}
+#tpe-guide .engine-comparison{margin:0}
+@media(max-width:600px){.engine-comparison{grid-template-columns:1fr}}
 #tpe-guide .sheet>*,#tpe-guide .pairs>*{min-width:0}
 @media(max-width:680px){
  #tpe-guide .sheet{padding:10px;gap:10px}
@@ -632,22 +639,12 @@ const data={"sha":"6bf9de7e2daa10d0bd7621e99304f36cce3c2bc0a77b5b7663c6d0f36c647
           ]
         },
         {
-          "key": "switch",
-          "when": "Blue Traditional or purple TPE?",
-          "what": "Run docker compose up. Choose either button to open its own live warehouse. A check mark identifies the selected stack. Traditional boots Laravel per request. TPE reuses the kernel in isolated PHP workers.",
-          "why": "The same buttons work in the downloaded file, tours and live page. You can compare real execution without pointing the demo at a company database.",
-          "instead": "Sending the same request to both stacks could charge twice. The gateway never retries writes. Tours and Simulation stay local.",
-          "trade": "The comparison needs seven containers. A switch opens fresh data. If a live stack goes offline, the other takes over or the browser starts a fresh simulation. An interrupted write may have committed on the original stack. No payments or load tests transfer.",
-          "steps": [],
-          "related": ["modes", "deploy", "session", "weeklyworkers", "ack"]
-        },
-        {
           "key": "deploy",
           "when": "One command on a local machine",
-          "what": "Run docker compose up for the regular API, scheduler and both live demos. Leave the terminal open. Traditional and TPE share port 8090 and use separate databases.",
-          "why": "One command starts both interfaces. Separate networks and storage keep demo resets, simulated failures and payment tests away from the regular API on port 8000.",
-          "instead": "Starting two projects separately adds a setup step. Sharing a database could let demo activity affect regular wallets.",
-          "trade": "Both demos together add seven containers. The large fixture loads only on demand. Run docker compose up app scheduler for the regular service alone. Use Ctrl+C and docker compose down to stop while keeping the regular data.",
+          "what": "Run docker compose up. The billing service listens on port 8000 and the live demo opens on port 8090. Both use the same Laravel rules, with separate databases.",
+          "why": "A reviewer can try a payment, inspect the result and reset the example without editing the regular service’s records.",
+          "instead": "A shared database would save memory but allow a demo reset to change the regular service’s sample wallets.",
+          "trade": "Demo containers use memory even when idle. The six-million-order fixture is created only when you start the weekly load test. For just the regular service, run docker compose up app scheduler.",
           "steps": [],
           "related": [
             "session",
@@ -1131,10 +1128,25 @@ const data={"sha":"6bf9de7e2daa10d0bd7621e99304f36cce3c2bc0a77b5b7663c6d0f36c647
     },
     {
       "title": "TPE decisions",
+      "scope": "tpe",
       "items": [
         {
+          "key": "switch",
+          "when": "Where does my payment go when I switch?",
+          "what": "Only the selected demo receives your payment. Charge €5 to a €100 wallet in Traditional and it shows €95. Switch to TPE and the new example wallet starts at €100.",
+          "why": "Each demo has its own test database. You can try the same €5 charge from the same starting balance and compare the two results. The regular service on port 8000 keeps its own records.",
+          "instead": "A shared warehouse would carry the €95 balance into the second test. A new €5 payment with a different key would then leave €90. A retry with the original key would return the saved result.",
+          "trade": "Switching starts a fresh warehouse and leaves the previous history behind. Open one demo per tab to keep both histories visible. Run large tests one at a time because they share CPU and storage.",
+          "steps": [],
+          "related": [
+            "tpe-worker",
+            "tpe-priority",
+            "tpe-rollout"
+          ]
+        },
+        {
           "key": "tpe-core",
-          "when": "Keep one set of financial rules",
+          "when": "Why keep the existing billing rules?",
           "what": "Both modes use Laravel for the payment decision and PostgreSQL for the wallet, receipt and ledger. Each accepts the same amounts and idempotency keys.",
           "why": "A billing optimization needs to preserve what a customer owes, what was paid and exactly which response a retry receives.",
           "instead": "I tested native C++ handlers, a PostgreSQL posting function and an embedded store. Each adds another implementation or a different concurrency model to maintain.",
@@ -1149,9 +1161,9 @@ const data={"sha":"6bf9de7e2daa10d0bd7621e99304f36cce3c2bc0a77b5b7663c6d0f36c647
         },
         {
           "key": "tpe-worker",
-          "when": "Reuse Laravel between requests",
-          "what": "Each resident worker boots Laravel once, handles one request at a time and clears request state before the next one.",
-          "why": "Short charges spend a measurable share of their time starting the framework. A warm process removes repeated work outside the transaction.",
+          "when": "What makes a TPE request faster?",
+          "what": "Traditional starts Laravel for each request. In TPE a PHP worker loads Laravel once, handles one request at a time and clears request state before the next one.",
+          "why": "A small charge can spend a large share of its time loading the application. Reusing the worker saves that startup time. Each new payment still locks the wallet and commits its own database transaction.",
           "instead": "Boot a fresh kernel on every request or move posting into a second service. The first is simple to operate. The second requires an additional deployment and contract.",
           "trade": "Resident workers need bounded requests, connection cleanup, monitoring and a restart after configuration changes. Demo databases stay isolated by session.",
           "steps": [],
@@ -1164,14 +1176,13 @@ const data={"sha":"6bf9de7e2daa10d0bd7621e99304f36cce3c2bc0a77b5b7663c6d0f36c647
         },
         {
           "key": "tpe-index",
-          "when": "Link the exact orders already locked",
+          "when": "How does TPE link orders to invoices?",
           "what": "The scheduled query locates each locked row by its physical address within that one statement. It rechecks the order and client IDs and keeps the original row-count and total checks.",
           "why": "A foreign-key plan chosen when invoices are almost empty can keep scanning the table after it grows. The optimized transaction favors the existing index.",
           "instead": "A database-wide planner setting would affect unrelated requests. Removing foreign keys would give up database enforcement.",
           "trade": "A physical address must never survive the statement. The local planner preference also affects other queries in that transaction and should be tested on representative data.",
           "steps": [],
           "related": [
-            "weeklyworkers",
             "batch",
             "tpe-recovery"
           ],
@@ -1179,22 +1190,22 @@ const data={"sha":"6bf9de7e2daa10d0bd7621e99304f36cce3c2bc0a77b5b7663c6d0f36c647
         },
         {
           "key": "tpe-priority",
-          "when": "Give interactive payments priority",
-          "what": "The scheduler checks recent resident HTTP activity before each eligible page. When traffic is present it processes that page in one lane. In quiet periods it can process up to five disjoint groups.",
-          "why": "Billing and payments share CPU and storage. Extra parallelism is useful when there is spare capacity.",
+          "when": "Why change how many groups run at once?",
+          "what": "The original scheduler works through one group at a time. TPE starts that way too. Before each eligible page it checks for recent HTTP activity. It can process up to five independent groups when quiet and returns to one group when it sees traffic.",
+          "why": "A warehouse can finish invoicing sooner when the API is quiet. When customers start paying, using fewer billing workers leaves more CPU and disk time available for their requests.",
           "instead": "Keeping all five lanes busy throughout a run cut weekly time but increased the slowest payment latencies. One lane is still available for small servers.",
           "trade": "The check is a hint. It cannot interrupt work already running. A different PostgreSQL application name or limited visibility into active sessions can hide the signal.",
           "steps": [],
           "related": [
-            "weeklyworkers",
             "tpe-recovery",
-            "tpe-index"
+            "tpe-index",
+            "tpe-worker"
           ],
           "measured": "Median payment p99 rose from 4.65 to 10.83 ms with fixed parallelism. In a separate three-pair test of the adaptive scheduler it moved from 3.673 to 3.720 ms."
         },
         {
           "key": "tpe-recovery",
-          "when": "Keep one coordinator and a recoverable week",
+          "when": "What if a billing worker stops?",
           "what": "A single coordinator assigns separate groups. Each helper holds a share of the scheduler lock. Only the coordinator writes the checkpoint after every expected reply and clean worker exit.",
           "why": "A lost worker reply can follow a committed group. Closing the week too early could leave other wallets unbilled.",
           "instead": "Independent schedulers could duplicate scans. A single transaction for the whole week would hold unrelated wallets for too long.",
@@ -1209,7 +1220,7 @@ const data={"sha":"6bf9de7e2daa10d0bd7621e99304f36cce3c2bc0a77b5b7663c6d0f36c647
         },
         {
           "key": "tpe-rollout",
-          "when": "Adopt the optimization one layer at a time",
+          "when": "Can I try TPE without changing the regular API?",
           "what": "The default API stays on the original configuration. A separate Compose overlay can enable resident HTTP, indexed serial billing or adaptive weekly execution.",
           "why": "This lets a team test its own traffic, verify the existing accounting boundary and keep a rollback path.",
           "instead": "Replacing the ledger or requiring a new message broker would add migration and operational work before the benefit was known.",
@@ -1250,24 +1261,12 @@ const data={"sha":"6bf9de7e2daa10d0bd7621e99304f36cce3c2bc0a77b5b7663c6d0f36c647
           "trade": "Allow several minutes and free disk space. The runner compares every HTTP body with its receipt, reconciles the books and requires a second due check to do no work.",
           "steps": [],
           "related": [
-            "weeklyworkers",
             "batch",
             "query",
             "storage",
             "timing"
           ],
           "measured": "Each completed comparison run linked 6,000,000 orders, paid 150,000 invoices, collected €600,000.00 and left €2,400,000.00 across wallets. All amounts are synthetic."
-        },
-        {
-          "key": "weeklyworkers",
-          "when": "Why TPE yields to live payments during weekly billing",
-          "what": "Both modes keep one scheduler and commit at most 100 wallets together. TPE prefers indexed checks, links the rows locked by the same SQL statement and can run five independent groups at once. It returns to one group at a time when it observes recent resident HTTP activity.",
-          "why": "A plan chosen on an almost empty invoices table can get expensive as rows arrive. Parallel billing can also contend with payments. The scheduler checks once per 500-customer page.",
-          "instead": "Always running five groups was faster for billing but increased tail latency. Larger transactions would keep more wallets locked. Disabling constraints or durable commits would weaken financial guarantees.",
-          "trade": "Up to four extra connections and more CPU during a large scan. Different customers can get invoice numbers in a different order. A lost worker reply leaves the week unfinished for recovery. The HTTP activity signal is a hint, with no latency guarantee.",
-          "steps": [],
-          "related": ["switch", "weeklyload", "batch", "workers", "ack"],
-          "measured": "Fixed parallelism raised median payment p99 from 4.65 to 10.83 ms in five pairs. With the activity check, three new pairs gave median weekly times of 59.73 s before and 23.35 s after. Payment p99 moved from 3.67 to 3.72 ms. Shared Linux host, 10,000 payments per run."
         },
         {
           "key": "storage",
@@ -2763,9 +2762,10 @@ function suite(){
  $('#filter').oninput=search;search();
 }
 // The same guide powers both tours, both playgrounds and the live inspector.
-const groups=data.decisions.groups;
+const tpeChoices=data.decisions.groups.find(group=>group.scope==='tpe').items;
+const groups=data.decisions.groups.filter(group=>group.scope!=='tpe');
 const reasons=groups.flatMap(g=>g.items);
-const byReason=new Map(reasons.map(d=>[d.key,d]));
+const byReason=new Map([...reasons,...tpeChoices].map(d=>[d.key,d]));
 function reason(s){
  if(!s)return;
  return playing()?byReason.get(s.why):reasons.find(d=>d.steps.includes(s.id));
@@ -2773,23 +2773,55 @@ function reason(s){
 const whyLinks=links=>'<div class="why-links">'+Object.entries(links).map(([key,title])=>
  `<button type="button" aria-haspopup="dialog" data-why="${key}">${esc(title)}</button>`).join('')+'</div>';
 
-function decisionCard(d,allowTour){
- const rows=[['What happens',d.what],['Why',d.why],['Not chosen',d.instead],['Trade-off',d.trade]];
+function decisionCard(d,allowTour,focused=false){
+ const tpe=tpeChoices.includes(d);
+ const rows=[['What happens',d.what],['Why',d.why],['Alternative',d.instead],['Trade-off',d.trade]];
  const measured=d.measured?`<p class="evidence"><b>Recorded evidence</b>${esc(d.measured)}</p>`:'';
- const links=d.related.map(key=>`<button type="button" data-related="${key}">${esc(byReason.get(key).when)}</button>`).join('');
+ const links=d.related.map(key=>{
+  const next=byReason.get(key);
+  const shared=tpe&&!tpeChoices.includes(next);
+  return `<button type="button" data-related="${key}">${shared?'Shared · ':''}${esc(next.when)}</button>`;
+ }).join('');
  const tour=allowTour&&d.steps.length?`<button type="button" data-tour="${d.steps[0]}">See it in step ${d.steps[0]} →</button>`:'';
- return `<details class="decision" id="why-${d.key}"><summary>${esc(d.when)}</summary>
+ return `<details class="decision" id="${focused?'explain':'why'}-${d.key}"><summary>${esc(d.when)}</summary>
   <dl>${rows.map(([name,value])=>`<dt>${name}</dt><dd>${esc(value)}</dd>`).join('')}</dl>
   ${measured}<div class="related" role="group" aria-label="Related decisions and tour">${tour}${links}</div>
  </details>`;
 }
 
-function decisions(chosen){
- // An inspector or test can stay open underneath. Closing its dialog would cancel a running job.
- const nested=$('#dialog').open;
- const dialog=nested?$('#decision-overlay'):$('#dialog');
+// Keep the inspector or load test open under a contextual explanation.
+function showDecisionView(dialog,title,body){
+ if(dialog===$('#dialog'))modal(title,body);
+ else{
+  $('#overlay-title').textContent=title;
+  $('#overlay-content').innerHTML=body;
+  if(!dialog.open)dialog.showModal();
+  dialog.scrollTop=0;
+ }
+ return dialog.querySelector('.decision-guide');
+}
+function explain(key,dialog=$('#dialog').open?$('#decision-overlay'):$('#dialog')){
+ const item=byReason.get(key);
+ if(!item)return;
+ const tpe=tpeChoices.includes(item);
+ const guide=showDecisionView(dialog,tpe?'TPE · Why it works this way':'Why it works this way',
+  `<div class="decision-guide"><p class="caption">${tpe?'TPE only':'Shared by Traditional and TPE'}</p>
+   ${decisionCard(item,!live&&dialog===$('#dialog'),true)}
+   ${tpe?'':'<button type="button" data-browse>Browse shared decisions →</button>'}</div>`);
+ guide.querySelector('details').open=true;
+ guide.onclick=e=>{
+  const b=e.target.closest('button');
+  if(!b)return;
+  if(b.dataset.related)explain(b.dataset.related,dialog);
+  else if(b.dataset.tour)seeStep(Number(b.dataset.tour));
+  else if(b.hasAttribute('data-browse'))decisions(dialog);
+ };
+}
+function decisions(dialog=$('#dialog')){
+ const nested=dialog!==$('#dialog');
  const body=`<div class="decision-guide">
-  <p class="caption">${live?'Live PostgreSQL · Real local requests on sample data.':'Offline · Recorded tours and JavaScript simulation.'} Measurements below are from earlier tests on a shared host.</p>
+  <p class="caption">These rules apply to both demos. Timings are recorded measurements.
+   ${nested?'':'<button type="button" data-compare-stacks>Open TPE decisions →</button>'}</p>
   <div class="filters">
    <input type="search" id="decision-search" placeholder="Search decisions, alternatives or measurements" aria-label="Search decisions" autocomplete="off">
    <select id="decision-group" aria-label="Filter by topic"><option value="">All topics</option>
@@ -2806,13 +2838,7 @@ function decisions(chosen){
   <div class="topics"></div>
   <p class="zero" hidden>No matching decisions. <button type="button" data-reset>Show all</button></p>
  </div>`;
- if(nested){
-  $('#overlay-content').innerHTML=body;
-  dialog.showModal();
- }else{
-  modal('Why it works this way',body);
- }
- const guide=dialog.querySelector('.decision-guide');
+ const guide=showDecisionView(dialog,'Shared decisions',body);
  const search=guide.querySelector('#decision-search'), group=guide.querySelector('#decision-group');
  const list=guide.querySelector('.topics');
  function show(key){
@@ -2852,12 +2878,18 @@ function decisions(chosen){
   if(b.dataset.tour)seeStep(Number(b.dataset.tour));
   if(b.hasAttribute('data-reset')){group.value=search.value='';show();search.focus()}
  };
- show(chosen);
+ show();
 }
-const tpeMeasurements={"single":[[{"p50":2.367844,"p95":2.69406,"p99":2.973466,"cpu":1.912811,"errors":0,"passed":true},{"p50":2.251431,"p95":2.613998,"p99":3.383112,"cpu":1.694645,"errors":0,"passed":true},{"p50":2.330623,"p95":3.959223,"p99":5.074444,"cpu":1.903371,"errors":0,"passed":true},{"p50":5.885669,"p95":9.263851,"p99":11.324919,"cpu":3.091274,"errors":0,"passed":true},{"p50":2.808722,"p95":5.272867,"p99":9.019426,"cpu":2.328701,"errors":0,"passed":true}],[{"p50":2.532077,"p95":3.107598,"p99":4.022585,"cpu":0.919457,"errors":0,"passed":true},{"p50":1.316454,"p95":1.626801,"p99":1.774042,"cpu":0.822571,"errors":0,"passed":true},{"p50":1.285924,"p95":1.485258,"p99":1.65248,"cpu":0.701635,"errors":0,"passed":true},{"p50":1.347884,"p95":1.915066,"p99":2.16881,"cpu":0.860127,"errors":0,"passed":true},{"p50":1.705871,"p95":2.492436,"p99":3.148038,"cpu":1.148594,"errors":0,"passed":true}]],"billing":[[{"p50":3.364701,"p95":5.245663,"p99":16.044816,"cpu":6.81814,"errors":0,"passed":true},{"p50":4.660004,"p95":5.350743,"p99":9.717981,"cpu":7.934102,"errors":0,"passed":true},{"p50":3.407217,"p95":5.578217,"p99":6.437713,"cpu":7.052818,"errors":0,"passed":true},{"p50":7.060684,"p95":9.108059,"p99":10.35979,"cpu":8.119334,"errors":0,"passed":true},{"p50":3.626011,"p95":5.977997,"p99":16.772479,"cpu":7.338147,"errors":0,"passed":true}],[{"p50":3.933518,"p95":6.132463,"p99":7.19342,"cpu":6.745634,"errors":0,"passed":true},{"p50":1.781428,"p95":2.34022,"p99":7.743133,"cpu":5.300579,"errors":0,"passed":true},{"p50":1.811737,"p95":2.47183,"p99":14.321634,"cpu":5.490042,"errors":0,"passed":true},{"p50":1.985047,"p95":2.642438,"p99":3.201751,"cpu":5.475695,"errors":0,"passed":true},{"p50":1.940274,"p95":3.099691,"p99":5.864646,"cpu":5.527456,"errors":0,"passed":true}]],"hold":[[{"p50":462.360157,"p95":675.988048,"p99":694.460959,"cpu":2.370792,"errors":0,"passed":false},{"p50":1246.79812,"p95":2050.427504,"p99":2057.517445,"cpu":2.038934,"errors":1159,"passed":false},{"p50":1719.198361,"p95":2037.096953,"p99":2047.692794,"cpu":2.665171,"errors":406,"passed":false},{"p50":6.281371,"p95":122.6835,"p99":166.19547,"cpu":2.081283,"errors":0,"passed":false},{"p50":22.946498,"p95":70.638472,"p99":79.461311,"cpu":2.063202,"errors":0,"passed":false}],[{"p50":3.439486,"p95":4.436137,"p99":6.064217,"cpu":0.765405,"errors":0,"passed":true},{"p50":1.42881,"p95":1.739358,"p99":1.912767,"cpu":0.799731,"errors":0,"passed":true},{"p50":4.068349,"p95":8.068537,"p99":11.959669,"cpu":1.116339,"errors":0,"passed":true},{"p50":4.166399,"p95":169.272639,"p99":200.144012,"cpu":0.931682,"errors":0,"passed":false},{"p50":3.874166,"p95":9.177876,"p99":16.094429,"cpu":0.935933,"errors":0,"passed":true}]],"layers":[0.01274,0.02027,0.01481,0.604591,0.665492,0.739444,1.769523,2.190441],"early":[[60.120864326,6.57535552,{"p50_ms":2.489,"p95_ms":3.113,"p99_ms":4.373}],[100.797908018,4.964705045,{"p50_ms":1.78,"p95_ms":2.941,"p99_ms":3.604}]],"weekly":[[{"name":"control1","start":"2026-12-25 13:37:08.757831+00","weekly_s":62.827561628,"http_s":7.837023548,"p50_ms":2.507,"p95_ms":6.666,"p99_ms":11.664,"charge":{"p50_ms":2.496,"p95_ms":5.624,"p99_ms":11.628},"topup":{"p50_ms":2.517,"p95_ms":8.268,"p99_ms":11.703},"db_cpu_s":68.052847,"wal_gib":2.8919558748602867,"checkpoint_s":0.25825986298150383,"deadlocks":0},{"name":"control2","start":"2026-12-25 13:38:44.556886+00","weekly_s":59.725950091,"http_s":4.860416226,"p50_ms":1.794,"p95_ms":3.369,"p99_ms":3.673,"charge":{"p50_ms":1.794,"p95_ms":2.947,"p99_ms":3.659},"topup":{"p50_ms":1.794,"p95_ms":3.5,"p99_ms":3.684},"db_cpu_s":62.378427,"wal_gib":2.9688931852579117,"checkpoint_s":0.31812219601124525,"deadlocks":0},{"name":"control3","start":"2026-12-25 13:42:13.464472+00","weekly_s":55.283125088,"http_s":4.915388264,"p50_ms":1.804,"p95_ms":3.011,"p99_ms":3.673,"charge":{"p50_ms":1.803,"p95_ms":2.976,"p99_ms":3.666},"topup":{"p50_ms":1.804,"p95_ms":3.506,"p99_ms":3.685},"db_cpu_s":57.616671,"wal_gib":2.896733671426773,"checkpoint_s":0.23795636798604392,"deadlocks":0}],[{"name":"adaptive1","start":"2026-12-25 13:36:10.26555+00","weekly_s":23.354047492,"http_s":4.980494081,"p50_ms":1.822,"p95_ms":3.159,"p99_ms":3.72,"charge":{"p50_ms":1.821,"p95_ms":2.993,"p99_ms":3.728},"topup":{"p50_ms":1.822,"p95_ms":3.535,"p99_ms":3.708},"db_cpu_s":65.560596,"wal_gib":2.965543508529663,"checkpoint_s":1.1261428559955675,"deadlocks":0},{"name":"adaptive2","start":"2026-12-25 13:40:19.176862+00","weekly_s":23.147907397,"http_s":4.894912392,"p50_ms":1.81,"p95_ms":3.009,"p99_ms":3.69,"charge":{"p50_ms":1.811,"p95_ms":2.921,"p99_ms":3.68},"topup":{"p50_ms":1.809,"p95_ms":3.537,"p99_ms":3.691},"db_cpu_s":64.855619,"wal_gib":2.9896142706274986,"checkpoint_s":0.2596769020019565,"deadlocks":0},{"name":"adaptive3","start":"2026-12-25 13:41:15.623087+00","weekly_s":24.1269263,"http_s":5.875779449,"p50_ms":2.379,"p95_ms":3.22,"p99_ms":4.207,"charge":{"p50_ms":2.376,"p95_ms":3.037,"p99_ms":4.221},"topup":{"p50_ms":2.384,"p95_ms":3.526,"p99_ms":4.167},"db_cpu_s":66.116738,"wal_gib":2.998192362487316,"checkpoint_s":0.2865616310155019,"deadlocks":0}]],"idle":[{"seconds":7.1028621,"p50_ms":2.62,"p95_ms":3.716,"p99_ms":5.341},{"seconds":6.900065828,"p50_ms":2.63,"p95_ms":3.392,"p99_ms":5.125}],"resources":[173.15,0.57]};
+const tpeMeasurements={"single":[[{"p50":2.367844,"p95":2.69406,"p99":2.973466,"cpu":1.912811,"errors":0,"passed":true},{"p50":2.251431,"p95":2.613998,"p99":3.383112,"cpu":1.694645,"errors":0,"passed":true},{"p50":2.330623,"p95":3.959223,"p99":5.074444,"cpu":1.903371,"errors":0,"passed":true},{"p50":5.885669,"p95":9.263851,"p99":11.324919,"cpu":3.091274,"errors":0,"passed":true},{"p50":2.808722,"p95":5.272867,"p99":9.019426,"cpu":2.328701,"errors":0,"passed":true}],[{"p50":2.532077,"p95":3.107598,"p99":4.022585,"cpu":0.919457,"errors":0,"passed":true},{"p50":1.316454,"p95":1.626801,"p99":1.774042,"cpu":0.822571,"errors":0,"passed":true},{"p50":1.285924,"p95":1.485258,"p99":1.65248,"cpu":0.701635,"errors":0,"passed":true},{"p50":1.347884,"p95":1.915066,"p99":2.16881,"cpu":0.860127,"errors":0,"passed":true},{"p50":1.705871,"p95":2.492436,"p99":3.148038,"cpu":1.148594,"errors":0,"passed":true}]],"billing":[[{"p50":3.364701,"p95":5.245663,"p99":16.044816,"cpu":6.81814,"errors":0,"passed":true},{"p50":4.660004,"p95":5.350743,"p99":9.717981,"cpu":7.934102,"errors":0,"passed":true},{"p50":3.407217,"p95":5.578217,"p99":6.437713,"cpu":7.052818,"errors":0,"passed":true},{"p50":7.060684,"p95":9.108059,"p99":10.35979,"cpu":8.119334,"errors":0,"passed":true},{"p50":3.626011,"p95":5.977997,"p99":16.772479,"cpu":7.338147,"errors":0,"passed":true}],[{"p50":3.933518,"p95":6.132463,"p99":7.19342,"cpu":6.745634,"errors":0,"passed":true},{"p50":1.781428,"p95":2.34022,"p99":7.743133,"cpu":5.300579,"errors":0,"passed":true},{"p50":1.811737,"p95":2.47183,"p99":14.321634,"cpu":5.490042,"errors":0,"passed":true},{"p50":1.985047,"p95":2.642438,"p99":3.201751,"cpu":5.475695,"errors":0,"passed":true},{"p50":1.940274,"p95":3.099691,"p99":5.864646,"cpu":5.527456,"errors":0,"passed":true}]],"hold":[[{"p50":462.360157,"p95":675.988048,"p99":694.460959,"cpu":2.370792,"errors":0,"passed":false},{"p50":1246.79812,"p95":2050.427504,"p99":2057.517445,"cpu":2.038934,"errors":1159,"passed":false},{"p50":1719.198361,"p95":2037.096953,"p99":2047.692794,"cpu":2.665171,"errors":406,"passed":false},{"p50":6.281371,"p95":122.6835,"p99":166.19547,"cpu":2.081283,"errors":0,"passed":false},{"p50":22.946498,"p95":70.638472,"p99":79.461311,"cpu":2.063202,"errors":0,"passed":false}],[{"p50":3.439486,"p95":4.436137,"p99":6.064217,"cpu":0.765405,"errors":0,"passed":true},{"p50":1.42881,"p95":1.739358,"p99":1.912767,"cpu":0.799731,"errors":0,"passed":true},{"p50":4.068349,"p95":8.068537,"p99":11.959669,"cpu":1.116339,"errors":0,"passed":true},{"p50":4.166399,"p95":169.272639,"p99":200.144012,"cpu":0.931682,"errors":0,"passed":false},{"p50":3.874166,"p95":9.177876,"p99":16.094429,"cpu":0.935933,"errors":0,"passed":true}]],"layers":[0.01274,0.02027,0.01481,0.604591,0.665492,0.739444,1.769523,2.190441],"early":[[60.120864326,6.57535552,{"p50_ms":2.489,"p95_ms":3.113,"p99_ms":4.373}],[100.797908018,4.964705045,{"p50_ms":1.78,"p95_ms":2.941,"p99_ms":3.604}]],"weekly":[[{"name":"control1","start":"2026-12-25 13:37:08.757831+00","weekly_s":62.827561628,"http_s":7.837023548,"p50_ms":2.507,"p95_ms":6.666,"p99_ms":11.664,"charge":{"p50_ms":2.496,"p95_ms":5.624,"p99_ms":11.628},"topup":{"p50_ms":2.517,"p95_ms":8.268,"p99_ms":11.703},"db_cpu_s":68.052847,"wal_gib":2.8919558748602867,"checkpoint_s":0.25825986298150383,"deadlocks":0},{"name":"control2","start":"2026-12-25 13:38:44.556886+00","weekly_s":59.725950091,"http_s":4.860416226,"p50_ms":1.794,"p95_ms":3.369,"p99_ms":3.673,"charge":{"p50_ms":1.794,"p95_ms":2.947,"p99_ms":3.659},"topup":{"p50_ms":1.794,"p95_ms":3.5,"p99_ms":3.684},"db_cpu_s":62.378427,"wal_gib":2.9688931852579117,"checkpoint_s":0.31812219601124525,"deadlocks":0},{"name":"control3","start":"2026-12-25 13:42:13.464472+00","weekly_s":55.283125088,"http_s":4.915388264,"p50_ms":1.804,"p95_ms":3.011,"p99_ms":3.673,"charge":{"p50_ms":1.803,"p95_ms":2.976,"p99_ms":3.666},"topup":{"p50_ms":1.804,"p95_ms":3.506,"p99_ms":3.685},"db_cpu_s":57.616671,"wal_gib":2.896733671426773,"checkpoint_s":0.23795636798604392,"deadlocks":0}],[{"name":"adaptive1","start":"2026-12-25 13:36:10.26555+00","weekly_s":23.354047492,"http_s":4.980494081,"p50_ms":1.822,"p95_ms":3.159,"p99_ms":3.72,"charge":{"p50_ms":1.821,"p95_ms":2.993,"p99_ms":3.728},"topup":{"p50_ms":1.822,"p95_ms":3.535,"p99_ms":3.708},"db_cpu_s":65.560596,"wal_gib":2.965543508529663,"checkpoint_s":1.1261428559955675,"deadlocks":0},{"name":"adaptive2","start":"2026-12-25 13:40:19.176862+00","weekly_s":23.147907397,"http_s":4.894912392,"p50_ms":1.81,"p95_ms":3.009,"p99_ms":3.69,"charge":{"p50_ms":1.811,"p95_ms":2.921,"p99_ms":3.68},"topup":{"p50_ms":1.809,"p95_ms":3.537,"p99_ms":3.691},"db_cpu_s":64.855619,"wal_gib":2.9896142706274986,"checkpoint_s":0.2596769020019565,"deadlocks":0},{"name":"adaptive3","start":"2026-12-25 13:41:15.623087+00","weekly_s":24.1269263,"http_s":5.875779449,"p50_ms":2.379,"p95_ms":3.22,"p99_ms":4.207,"charge":{"p50_ms":2.376,"p95_ms":3.037,"p99_ms":4.221},"topup":{"p50_ms":2.384,"p95_ms":3.526,"p99_ms":4.167},"db_cpu_s":66.116738,"wal_gib":2.998192362487316,"checkpoint_s":0.2865616310155019,"deadlocks":0}]],"idle":[{"seconds":7.1028621,"p50_ms":2.62,"p95_ms":3.716,"p99_ms":5.341},{"seconds":6.900065828,"p50_ms":2.63,"p95_ms":3.392,"p99_ms":5.125}],"demo":{"resources":[[176.266,0.637],[148.027,0.367]],"traditional":[{"elapsed_s":25.403,"p50_ms":8.868,"p95_ms":11.79,"p99_ms":14.105},{"elapsed_s":28.12,"p50_ms":9.645,"p95_ms":14.801,"p99_ms":16.582}],"optimized":[{"elapsed_s":4.03,"p50_ms":1.067,"p95_ms":1.902,"p99_ms":2.514},{"elapsed_s":3.531,"p50_ms":0.95,"p95_ms":1.572,"p99_ms":1.959}]}};
 // TPE guide
-function openTpe(){
- const {single,billing,hold,layers,weekly,early,idle,resources}=tpeMeasurements;
+function stackComparison(){
+ return `<div class="engine-comparison">
+  <section><b>Traditional · Standard Laravel</b>For each payment, Laravel starts, checks the wallet and returns the result. Weekly billing processes one group at a time.</section>
+  <section><b>TPE · Laravel stays ready</b>Laravel is already running when a payment arrives. Each new charge still checks the wallet and commits in PostgreSQL. Billing can process several groups at once when traffic is quiet.</section>
+ </div>`;
+}
+function openTpe(initial=0){
+ const {single,billing,hold,layers,weekly,early,idle,demo}=tpeMeasurements;
  const middle=values=>values.slice().sort((a,b)=>a-b)[Math.floor(values.length/2)];
  const med=(runs,key)=>middle(runs.map(r=>r[key]));
  const pair=(set,key)=>set.map(group=>med(group,key));
@@ -2927,15 +2959,37 @@ function openTpe(){
    <article><h3>HTTP workers during a smaller billing run</h3><p class="caption">100 offered charges per second while billing 10,000 wallets with 20 orders each. Times include waiting from the scheduled arrival. TPE improved p99 in four of five pairs.</p>
    ${graph(pair(billing,'p99'),moneyLabels)}${trials(billing,'p99')}
    <details><summary>All latency percentiles · median by engine</summary>${stats(billing,['p50','p95','p99'])}</details></article>
-   <article><h3>What does leaving both demos running cost?</h3><p>The gateway and the extra TPE containers used about ${Math.round(resources[0])} MiB of working memory and ${resources[1]}% of one core over 30 idle seconds. The regular API was measured separately with those four containers stopped and running.</p>
+   <article><h3>Does the other demo slow down my test?</h3>
+   <p>Only one demo receives each action. The other still uses memory and runs occasional health checks. Both compete for CPU and disk if you run two loads at once.</p>
+   ${table(['10,000 mixed payments','Other stopped','Other idle'],['traditional','optimized'].flatMap((key,i)=>[
+    row(moneyLabels[i]+' · seconds',...demo[key].map(r=>r.elapsed_s),2),
+    row(moneyLabels[i]+' · p50 ms',...demo[key].map(r=>r.p50_ms)),
+    row(moneyLabels[i]+' · p99 ms',...demo[key].map(r=>r.p99_ms))]))}
+   <p class="caption">Three paired trials per demo. Times include the server loop. The shared host had other work, and the difference varied between trials. Run one load at a time for a cleaner comparison.</p>
+   <details><summary>What stays in memory between tests?</summary>
+    ${table(['60 seconds idle','v1.6','Updated'],[row('Working memory · MiB',...demo.resources.map(r=>r[0]),1),row('CPU · % of one core',...demo.resources.map(r=>r[1]),2)])}
+    <p class="caption">Includes the gateway and three extra TPE containers. The two private listeners keep Laravel ready. The large weekly fixture is created on demand.</p>
+   </details>
+   <details><summary>Earlier test of the regular API on port 8000</summary>
+   <p>The regular API was measured separately with those four containers stopped and running.</p>
    ${table(['Five paired runs','Stopped','Running'],[['seconds','10,000 payments · s'],['p50_ms','p50 · ms'],['p95_ms','p95 · ms'],['p99_ms','p99 · ms']].map(([key,title])=>row(title,idle[0][key],idle[1][key])))}
-   <p class="caption">The host was shared and one stopped trial took 23.32 s. The small median difference does not establish a speed change.</p></article>`+
+   <p class="caption">The host was shared and one stopped trial took 23.32 s. The small median difference does not establish a speed change.</p></details></article>`+
    note('p50 is the median. At p99, 99% of measured requests finished within that time. The weekly runs used a shared Ryzen 9 9950X host with eight logical CPUs for services. See docs/weekly-tpe.md in the project for reproduction steps.'),
   ()=>{
-   const items=groups.find(g=>g.title==='TPE decisions').items;
-   return intro('TPE decisions','I tested each change against three requirements. Keep the financial rules intact, measure the trade-off and provide a way back to the existing service.')+
-    `<article class="decision-guide">${items.map(d=>decisionCard(d,false)).join('')}</article>`+
-    note('The default API and scheduler retain their original settings. See <b>docs/resident.md</b> in the project for the optional service deployment, checkpoints and rollback.');
+   return intro('TPE decisions','Both demos start together. The check mark shows which one will process your next action. The other demo waits for its own requests.')+
+    stackComparison()+
+    `<article class="decision-guide">${tpeChoices.map(d=>decisionCard(d,false)).join('')}</article>`+
+    `<article><h3>How can I use less memory or CPU?</h3>
+    <p>For a direct comparison, start both demos with <b>docker compose up</b>. If you only need one demo, stop the combined project first. Run one of these commands from the same folder.</p>
+    <details><summary>Only Traditional</summary>${pre('docker compose -f compose.demo.yaml up --build')}</details>
+    <details><summary>Only TPE</summary>${pre('docker compose -f compose.demo.yaml -f compose.tpe.yaml up --build')}</details>
+    <details><summary>Only the regular API and scheduler</summary>${pre('docker compose up app scheduler')}</details>
+    <p class="caption">Both single-demo options use port 8090. To limit weekly CPU demand, use one billing worker. It keeps indexed linking and processes one group at a time. This can make the weekly run longer.</p>
+    <details><summary>Limit TPE weekly billing to one worker</summary>
+    <p>Start both demos with this setting in a fresh terminal. In PowerShell, use</p>${pre('$env:TPE_WEEKLY_WORKERS="1"\ndocker compose up')}
+    <p>In a Linux or macOS shell, use</p>${pre('TPE_WEEKLY_WORKERS=1 docker compose up')}
+    <p>For the default again, stop the project, open a fresh terminal and run docker compose up. This setting changes the number of weekly billing workers. Payment workers stay the same.</p></details></article>`+
+    note('The regular API and scheduler retain their original defaults. See <b>docs/resident.md</b> in the project for the optional service deployment, checkpoints and rollback.');
   }
  ];
  modal('What is TPE?',`<div id="tpe-guide"><nav aria-label="TPE sections">${views.map((v,i)=>`<button type="button" data-view="${i}">${v}</button>`).join('')}</nav><div class="sheet"></div></div>`);
@@ -2956,19 +3010,20 @@ function openTpe(){
   }
   if(b.dataset.related){
    const detail=root.querySelector('#why-'+b.dataset.related);
-   if(!detail)return decisions(b.dataset.related);
+   if(!detail)return explain(b.dataset.related);
    detail.open=true;detail.querySelector('summary').focus();
    detail.scrollIntoView({block:'center'});
   }
  };
- show(0);
+ show(initial);
 }
-$('#what-tpe').onclick=openTpe;
+$('#what-tpe').onclick=()=>openTpe();
 const overlay=$('#decision-overlay');
 overlay.onclose=()=>$('#overlay-content').replaceChildren();
 document.addEventListener('click',e=>{
  const button=e.target.closest('button[data-why]');
- if(button)decisions(button.dataset.why);
+ if(button)explain(button.dataset.why);
+ if(e.target.closest('[data-compare-stacks]'))openTpe(4);
 });
 
 function seeStep(id){
@@ -2988,7 +3043,7 @@ $('#previous').innerHTML=icons.prev;$('#technical').insertAdjacentHTML('beforeen
 $('#flow-nodes').onclick=e=>{const node=e.target.closest('.flow-node');if(node)goTo(Number(node.dataset.node))};
 $('#story').onclick=toggleIrl;
 $('#advance').onclick=()=>{if(sending){halt=true;return buttons()}pause();forward()};$('#previous').onclick=back;
-$('#decisions').onclick=()=>decisions();$('#why').onclick=()=>decisions(reason(step()).key);
+$('#decisions').onclick=()=>decisions();$('#why').onclick=()=>explain(reason(step()).key);
 $('#technical').onclick=technical;$('#suite').onclick=suite;$('#source').onclick=source;
 $('#jump').onchange=e=>jump(Number(e.target.value));
 $('#jump').onpointerdown=pause;
@@ -3624,10 +3679,10 @@ async function openStack(choice){
  const selected=choice||direct;
  const info=stacks[selected];
  if(live&&choice===pageStack){
-  return modal(info.name+' stack','<p class="lead">'+info.detail+' Both stacks run the same billing code and PostgreSQL transactions on isolated demo data.</p>'+
-   '<p>Choose the other stack to start a separate warehouse. A green dot means the other controller is ready. A hollow dot means it was unreachable. Switching ends this session and leaves its history behind.</p>'+
-   '<p>Launch both stacks from the project folder with ports 8000 and 8090 free.</p>'+pre('docker compose up')+
-   whyLinks({switch:'Why separate stacks?',weeklyworkers:'How does TPE bill?'}));
+  return modal(info.name+' · Current demo',stackComparison()+
+   '<p class="lead">Only this demo receives your actions. The other button shows a green dot when ready and a hollow dot when unavailable.</p>'+
+   '<p>Switching starts a fresh warehouse. For example, a €5 charge reduces a €100 balance here to €95. The other demo still opens with €100.</p>'+
+   '<div class="why-links"><button type="button" data-compare-stacks>Explore TPE decisions →</button></div>');
  }
  modal('Live demo','<p id="availability" role="status">Checking '+(choice?info.name:'the local demo')+' on this computer…</p>');
  const pending=$('#availability');
@@ -3717,7 +3772,8 @@ if(live){
   view.showModal();
  };
  $('#live-demo').onclick=()=>modal('Live demo',pre('Local PHP · Laravel · PostgreSQL')+
-  whyLinks({modes:'Same billing code?',switch:'Why separate stacks?',session:'Why separate sessions?',faults:'Which failures are real?'})+
+  '<div class="why-links"><button type="button" data-compare-stacks>What changes when I switch?</button></div>'+
+  whyLinks({modes:'Same billing code?',session:'Why separate sessions?',faults:'Which failures are real?'})+
   '<p>Choose Bill now, then Add money for Mantas. Inspect backend shows each SQL statement and the changes to the wallet.</p>'+
   '<p>Open Situations to try a lost commit confirmation. Use Restart to reset this tab’s warehouse.</p>'+
   '<p>The scheduler clock, service pause and lost replies are controlled here. Database off directs the app to an unavailable database. Crash next save terminates a real database connection. Each tab uses disposable data.</p>');
@@ -3755,6 +3811,7 @@ restart(live||fallback||gatewayFallback?'play':'short').then(async()=>{
  }
  if(location.hash==='#decisions')decisions();
  if(location.hash==='#tpe')openTpe();
+ if(location.hash==='#tpe-decisions')openTpe(4);
 });
 
 </script>

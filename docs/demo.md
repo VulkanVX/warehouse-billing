@@ -22,13 +22,38 @@ Keep the terminal open. The first build downloads dependencies. In a second term
 
 The default launch keeps seven demo containers running alongside the service. They use memory and perform readiness checks even when idle. Each stack creates its six-million-order fixture and four weekly payment workers on demand. Run large tests one at a time to avoid competing for the same CPU and disk.
 
-On the shared Linux benchmark host, the gateway and three additional TPE containers together used about 173 MiB of working memory (213 MiB including inactive file cache) and 0.57% of one CPU core over 30 idle seconds. In five alternating pairs of 10,000 mixed payments on the regular API, stopping those four containers gave a median 7.10 s and leaving them up gave 6.90 s. Median p50 was 2.62 vs 2.63 ms, p95 3.72 vs 3.39 ms and p99 5.34 vs 5.13 ms. One stopped-stack trial took 23.32 s. The shared machine was noisy. There is no evidence here of a consistent speed gain or loss. Each trial checked receipts, balances and reconciliation.
-
-Run `python3 TheoreticalPerformanceEngine/demo_overhead.py` from the project root on Linux with local Docker, cgroup v2 and Python 3.10+. It creates and removes its own temporary project. [All recorded trials](../TheoreticalPerformanceEngine/demo-overhead.jsonl) include the slower runs. The script measures the regular API directly. A browser demo also passes through the local gateway and records traces.
+The [side-by-side measurements](#cost-of-running-both-demos) cover idle resources, the active demos and the regular API separately.
 
 **Upgrading an existing checkout?** Stop the earlier project from its original folder with **Ctrl+C** and `docker compose down`. If you used one of the demo-only commands, keep the same `-f` arguments before `down`. Leave named volumes intact. Update the source, then run `docker compose up --build` in the same folder with the same project name to rebuild cached images and retain regular data. Replace any old standalone HTML file with [the latest download](https://github.com/VulkanVX/warehouse-billing/releases/latest/download/warehouse-billing-demo.html). A fresh ZIP in a new project starts with new data.
 
 If another application uses port 8090, set `$env:DEMO_PORT=8091` in PowerShell or `export DEMO_PORT=8091` in a POSIX shell before startup. Then open [port 8091](http://127.0.0.1:8091/) directly. Use `BILLING_PORT` to change the regular API port.
+
+## Cost of running both demos
+
+Only the selected controller receives a payment. Each stack has two private listeners and its own databases. When the other stack is idle, it still uses memory and performs health checks. If both run a load test at once, they compete for CPU and storage.
+
+On the shared Linux host, two 60-second samples of the gateway and the three extra TPE containers gave the following totals. Working memory is cgroup memory minus inactive file cache. The older 173 MiB / 0.57% observation used a separate 30-second sample.
+
+| Idle footprint | v1.6 | Updated |
+|---|---:|---:|
+| Working memory | 176.3 MiB | 148.0 MiB |
+| Including inactive file cache | 214.9 MiB | 186.7 MiB |
+| CPU as a share of one core | 0.64% | 0.37% |
+
+The default comparison uses 32 MiB of shared buffers and 4 MiB WAL segments in each temporary playground. Smaller segments can rotate more often. Docker health checks run every 30 seconds in steady state, so Docker can take longer to flag an unhealthy container. The visible page keeps its four-second session checks. The permanent TPE demo listeners each load Laravel once without a separate CLI opcode cache. The regular API, disk-backed weekly databases, temporary payment workers and durability settings keep their previous configuration.
+
+**Active demo measurements.** Three alternating pairs per engine ran 10,000 mixed requests through four private HTTP workers. Only the other demo and its two databases were stopped or started between trials. The gateway stayed up. Median server-loop time includes the batch dispatch and final checks. Each run verified receipts, ledger postings and balances.
+
+| Active demo | Other stopped | Other idle | p50 ms, stopped → idle | p99 ms, stopped → idle |
+|---|---:|---:|---:|---:|
+| Traditional | 25.40 s | 28.12 s | 8.87 → 9.65 | 14.11 → 16.58 |
+| TPE | 4.03 s | 3.53 s | 1.07 → 0.95 | 2.51 → 1.96 |
+
+The host was busy and the direction changed between trials. Traditional ranged from 23.87 to 42.82 s. Its comparison preceded the last TPE listener cache change, which left the active Traditional workers untouched. A separate three-pair comparison of TPE before and after the full set of demo changes gave 3.55 vs 3.46 s and p99 of 1.94 vs 1.92 ms with both stacks up. These short measurements cannot establish a guaranteed throughput or a fixed cost for the idle demo.
+
+**Regular API.** In an earlier five-pair v1.6 check with 10,000 mixed payments per run, stopping the gateway and TPE containers gave a median 7.10 s and leaving them running gave 6.90 s. Median p50 was 2.62 vs 2.63 ms, p95 3.72 vs 3.39 ms and p99 5.34 vs 5.13 ms. One stopped trial took 23.32 s.
+
+To repeat the [active demo benchmark](../TheoreticalPerformanceEngine/demo-comparison.json) run `python3 TheoreticalPerformanceEngine/demo_pair.py`. For the [regular API check](../TheoreticalPerformanceEngine/demo-overhead.jsonl) use `python3 TheoreticalPerformanceEngine/demo_overhead.py`. Run each from the project root on Linux with local Docker, cgroup v2 and Python 3.10+. Each creates and removes its own temporary project. To reproduce the earlier baseline, run the same demo_pair.py from a separate checkout of v1.6. In the recorded data, `idle0` is the v1.6 baseline, `idle1` and `pairs` are intermediate trials, and `candidate-comparison` includes the final settings. Its `candidate` flag distinguishes v1.6 from the updated version in the separate TPE comparison.
 
 ## Connection status
 
@@ -58,15 +83,17 @@ The same icons identify actions across all modes. When the timeline is wider tha
 
 Use the **What is TPE?** button to the left of Restart in the standalone file or either live demo. The five sections cover the warehouse workload, the payment path, scheduled billing, load tests and TPE decisions. The guide reads embedded measurements offline. It leaves the current session intact. For a live measurement, close the guide and open **High load**.
 
-The charts use the stored [HTTP results](../TheoreticalPerformanceEngine/core-results.json), [layer controls](../TheoreticalPerformanceEngine/summary.json), [weekly trials](../TheoreticalPerformanceEngine/weekly-results.json) and [idle cost](../TheoreticalPerformanceEngine/demo-overhead.jsonl). Run `python3 scripts/demo-metrics.py` to check the embedded data or pass `--write` to refresh it after updating the source reports.
+The charts use the stored [HTTP results](../TheoreticalPerformanceEngine/core-results.json), [layer controls](../TheoreticalPerformanceEngine/summary.json), [weekly trials](../TheoreticalPerformanceEngine/weekly-results.json), [regular API trials](../TheoreticalPerformanceEngine/demo-overhead.jsonl) and [demo comparison](../TheoreticalPerformanceEngine/demo-comparison.json). Run `python3 scripts/demo-metrics.py` to check the embedded data or pass `--write` to refresh it after updating the source reports.
 
 ## Decisions and Why
 
-Open **What is TPE?** in the header to explore the performance experiment, charts and separate TPE decisions. The recorded comparisons work offline. To measure this machine, select a live stack and use **High load**.
+Open [**What is TPE? → TPE decisions**](http://127.0.0.1:8090/#tpe-decisions) to compare the engines. Traditional starts Laravel for each request. TPE reuses the running application and can bill independent groups in parallel. Each new payment still uses the shared wallet rules and a PostgreSQL transaction.
+
+The check mark selects one demo. If you charge €5 to a €100 wallet on Traditional, that wallet drops to €95. Opening TPE starts a fresh warehouse at €100. There was no refund or second debit. Open separate tabs for [Traditional](http://127.0.0.1:8090/) and [TPE](http://127.0.0.1:8090/tpe/) to keep both histories in view.
 
 The [decision guide](http://127.0.0.1:8090/#decisions) works in the live demo and directly in `demo/index.html`. Use **Decisions** to browse the topics, search across explanations and alternatives, or jump to **100-wallet limit**, **Lock waits**, **Lost reply** or **10,000 payments**. Recorded evidence describes earlier controlled tests or shared-host trials. Current measurements appear in the live inspector and load results.
 
-**Why** opens the decision for the current tour step, situation or playground action. Choose a related explanation, or use the topic menu to return to all decisions. In the offline file a step link opens the relevant point in the full tour. Inside **Inspect backend** and **High load**, the explanation opens above the current view. Escape closes the explanation and leaves the underlying trace or active job open.
+**Why** shows one explanation for the current tour step, situation or live action. Choose a related explanation or **Browse shared decisions**. Inside **Inspect backend** and **High load**, the explanation opens above the current view. Escape closes it and leaves the underlying trace or active job open.
 
 ## Five-minute review
 

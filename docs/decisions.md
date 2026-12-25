@@ -2,7 +2,7 @@
 
 On a fresh [local demo](../README.md#live-demo), select [Decisions](http://127.0.0.1:8090/#decisions) in the header. During an offline tour, **Why** opens the explanation for the current step. The rules below also apply to the regular API.
 
-Select **What is TPE?** in the HTML header for separate design decisions and measured results. The [weekly TPE comparison](weekly-tpe.md) explains indexed order linking, scheduler ownership, payment latency and the costs of extra workers. The [comparison demo](demo.md#connection-status) switches between separate warehouses. The gateway has no payment retry logic.
+Open [What is TPE? → TPE decisions](http://127.0.0.1:8090/#tpe-decisions) for the engine comparison. The [weekly TPE comparison](weekly-tpe.md) explains indexed order linking, scheduler ownership, payment latency and the costs of extra workers. The [comparison demo](demo.md#connection-status) switches between separate warehouses. The gateway has no payment retry logic.
 
 ## What happens when money runs out
 

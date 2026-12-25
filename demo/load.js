@@ -138,7 +138,8 @@ const openLiveLoad = (() => {
                 ${Object.entries(modes).map(([kind,[title,text]]) => `<button class="pick" data-kind="${kind}">
                     ${chip(['load'])}<span><b>${title}</b><small>${text}</small></span></button>`).join('')}
             </fieldset>
-            ${whyLinks({weeklyload:'Why 10,000 payments?',workers:'Why four workers?',dispatch:'Why run on the server?',timing:'What counts as latency?'})}
+            ${whyLinks({weeklyload:'Why 10,000 payments?',workers:'Why four HTTP workers?',dispatch:'Why run on the server?',timing:'What counts as latency?'})}
+            ${pageStack === 'optimized' ? whyLinks({'tpe-priority':'TPE · Why adjust weekly billing during payments?'}) : ''}
             <div class="run" hidden>
                 <div class="line"><span>${chip(['load'])}<b role="status"></b></span><button class="stop">Stop after batch</button></div>
                 <progress aria-label="Requests completed"></progress>

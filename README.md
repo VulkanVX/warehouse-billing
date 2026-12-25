@@ -20,7 +20,7 @@ docker compose up
 
 Both demos run the service’s Laravel payment and billing code against separate PostgreSQL databases. Switching starts a fresh warehouse. If the active stack goes offline, the page opens the other stack or a fresh simulation. It never replays interrupted payments.
 
-[Upgrading an existing installation or resolving a port conflict](docs/demo.md#startup-options) · [How isolation works](docs/demo.md#what-runs)
+The selected demo processes each payment. The other demo uses some memory while idle. [Run only one demo or upgrade an installation](docs/demo.md#startup-options) · [Measured overhead](docs/demo.md#cost-of-running-both-demos) · [How isolation works](docs/demo.md#what-runs)
 
 | Try this | Check the result |
 |---|---|
@@ -45,7 +45,7 @@ Open **[What is TPE?](http://127.0.0.1:8090/#tpe)** in the demo header for chart
 
 ## Decisions
 
-Select **Decisions** in either demo or press **Why** on a step. Search for “100 wallets”, “lost reply” or “workers” to see alternatives and measured costs. [Open live Decisions](http://127.0.0.1:8090/#decisions) · [Decision guide](docs/decisions.md) · [Architecture](docs/operations.md#architecture) · [Recovery](docs/operations.md#when-something-goes-wrong)
+**Why** explains the current step. **[Decisions](http://127.0.0.1:8090/#decisions)** covers the shared billing rules. **[What is TPE? → TPE decisions](http://127.0.0.1:8090/#tpe-decisions)** explains what changes when you switch, why, and how much it costs. [Decision guide](docs/decisions.md) · [Architecture](docs/operations.md#architecture) · [Recovery](docs/operations.md#when-something-goes-wrong)
 
 ## Start the service
 

@@ -19,6 +19,28 @@ def samples(core, workload, mode):
                  passed=r["stable"] and r["errors"] == 0 and r["timing"]["p99"] <= 25) for r in rows]
 
 
+def demo_trials():
+    comparison = load('demo-comparison.json')
+    def idle(label):
+        samples = comparison[label]['resources']
+        if len(samples) != 4 or any(s['idle_s'] != 60 for s in samples):
+            raise ValueError('Expected gateway and three idle TPE containers over one minute')
+        return [round(sum(r[k] for r in samples), 3) for k in ('working_mib','cpu_percent_one_core')]
+    def pair(label, engine):
+        trials = [r for r in comparison[label]['runs'] if r['stack'] == engine and 'peer_running' in r]
+        rows = []
+        for state in (False,True):
+            sample = [r for r in trials if r['peer_running'] == state]
+            if sorted(r['pair'] for r in sample) != [1,2,3] or not all(
+                    r['requests'] == 10000 and r['verified'] for r in sample):
+                raise ValueError('Expected three verified mixed payment trials per mode')
+            rows.append({k:round(statistics.median(r[k] for r in sample),3)
+                         for k in ('elapsed_s','p50_ms','p95_ms','p99_ms')})
+        return rows
+    return dict(resources=[idle('idle0'),idle('candidate-comparison')],
+                traditional=pair('pairs','traditional'),optimized=pair('candidate-comparison','optimized'))
+
+
 def results():
     core = load('core-results.json')
     weekly = load('weekly-results.json')
@@ -31,8 +53,7 @@ def results():
     data["weekly"] = [weekly["runs"][k] for k in ('control','adaptive')]
     overhead = [json.loads(row) for row in (study/'demo-overhead.jsonl').read_text().splitlines()]
     data['idle'] = [row['medians'] for row in overhead if 'medians' in row]
-    data['resources'] = [round(sum(r[k] for r in overhead if 'service' in r), 2)
-                         for k in ('working_mib', 'cpu_percent_one_core')]
+    data['demo'] = demo_trials()
     for k in ('control','adaptive'):
         for field, value in weekly['medians'][k].items():
             if statistics.median(r[field] for r in weekly['runs'][k]) != value:

@@ -157,6 +157,7 @@ const renderTrace = (() => {
                 <h3>${esc(label)}</h3>
                 <small>Server action ${timing(s.ms)} · Browser round trip ${timing(s.browserMs)} including snapshot</small>
                 ${whyLinks({[s.why || 'session']:'Why this result?',timing:'Why do times differ?',inspect:'How is this recorded?'})}
+                ${pageStack === 'optimized' ? whyLinks({'tpe-worker':'TPE · Why reuse Laravel workers?'}) : ''}
                 <p class="lead">${esc(s.note ?? '')}</p>
                 <h3>PostgreSQL · ${summary}</h3>${diff}
                 <details class="execution" open>

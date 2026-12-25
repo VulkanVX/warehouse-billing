@@ -21,6 +21,8 @@ Regular Compose keeps the original query and single lane. The resident overlay a
 
 ## Reproduce the final series
 
+For a machine with little CPU headroom, try one TPE billing worker. In a fresh PowerShell terminal set `$env:TPE_WEEKLY_WORKERS="1"` and run `docker compose up`. On Linux or macOS use `TPE_WEEKLY_WORKERS=1 docker compose up`. The two demo engines remain available. This controls how many scheduled groups TPE executes at once. It leaves the number of HTTP workers and the transaction size alone. For the default, stop the project and run `docker compose up` from a new terminal without this setting.
+
 Use an idle Linux Docker host with cgroup v2, Compose, Bash, Python 3.10+ and several GiB of free disk space. Run these commands in the extracted ZIP. The lab creates a unique disposable Compose project. The scripts replace its fixtures. Do not point them at a running service or another lab.
 
 ```sh
@@ -36,6 +38,8 @@ python3 -Bu weekly_profile.py R:adaptive1:fast R:control1:base R:control2:base R
 python3 weekly_report.py "$TPE_HOME/results/full" "$TPE_HOME/report"
 bash stack down
 ```
+
+For a separate three-way check, insert `TRIAL=cost python3 -Bu weekly_profile.py R:serial:one R:standard:base R:adaptive:fast` before teardown. Inspect `recorded.json` in each subdirectory of `$TPE_HOME/results/cost`. Divide `usage.db.cpu_us` by one million for cumulative PostgreSQL CPU seconds. The `weekly` value is elapsed time. Repeat in different orders before choosing settings for a deployment.
 
 The report command also works on an extracted evidence archive. Give it the path to `results/full` and an empty output folder. It recalculates request percentiles from monotonic timestamps and checks run metadata. In the archived exploratory series `before1…5` is the original scheduler and `new1…5` is the intermediate fixed-width prototype. The final series uses `control1…3` and `adaptive1…3`. Both sides of the final comparison used the same resident API and the same release build, changing only the scheduler flag.
 

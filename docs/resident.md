@@ -16,6 +16,8 @@ The downloaded HTML displays both choices without contacting either service unti
 
 The optimized demo keeps two private listeners for manual actions and provisions extra listeners for the duration of a load test. Private requests must carry a controller-generated database ID and trace ID. Each worker discards its database connection before changing session databases. Weekly payment workers share one disk-backed test database for the duration of a run. Trace listeners are installed once and reset their data each request. Only the demo enables the acknowledgement-loss hook. PHP command-line billing and reconciliation still run through Artisan.
 
+The two permanent demo listeners each load Laravel once. They keep the loaded application in memory without maintaining a private CLI opcode cache per listener. The regular API, resident service and temporary high-load workers keep their existing PHP settings. Only the temporary playground clusters use the smaller shared buffer pool and WAL segments. Weekly billing still runs on persistent storage.
+
 ## Which layer changes?
 
 | Component | Traditional | Resident R |
