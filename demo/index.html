@@ -268,8 +268,19 @@ td .glyph svg,td .tag>svg{width:min(14px,1.05em);height:min(14px,1.05em)}
 .play .controls{justify-content:stretch}.play .controls #previous{width:auto;padding:0 8px}.play .controls button{padding-inline:8px}
 .play .controls #advance:disabled{background:#e4ebed;color:#6f868f;opacity:1}
 /* Progress: one icon for each event, joined by a bar that is filled up to where you are. */
-#events{display:flex;align-items:center;list-style:none;margin:0;padding:5px 5px 9px;overflow-x:auto;scrollbar-width:none}
-#events::-webkit-scrollbar{display:none}
+#events{display:flex;align-items:center;list-style:none;margin:0;padding:5px 5px 9px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-padding-inline:5px}
+/* The thumb pans the steps. The solid progress line below it tracks the current step. */
+@media(forced-colors:none){
+ #events::-webkit-scrollbar{height:14px}
+ #events::-webkit-scrollbar-track,#events::-webkit-scrollbar-thumb{border-radius:8px;border-block:4px solid transparent;background-clip:padding-box}
+ #events::-webkit-scrollbar-track{background-color:#e1ecef}
+ #events::-webkit-scrollbar-thumb{background-color:#528587;border-block-width:3px}
+ #events::-webkit-scrollbar-thumb:hover{background-color:var(--teal)}
+ #events::-webkit-scrollbar-thumb:active{background-color:#125657}
+ @supports not selector(::-webkit-scrollbar){
+  #events{scrollbar-width:thin;scrollbar-color:#528587 #e1ecef}
+ }
+}
 #events::after{content:'';flex:1;min-width:10px;height:4px;border-radius:0 2px 2px 0;background:#dfe8eb}
 #events li{display:flex;align-items:center;flex:none}
 #events li+li::before{content:'';width:9px;height:4px;background:#dfe8eb}
@@ -2098,6 +2109,7 @@ function paint(){
  if(blocked){closeRequest();$('#db').innerHTML=''}else showDb();
  if(live)renderTrace(blocked?null:s);
  drawPicked();
+ revealCurrentStep();
  if(!$('#request-panel').hidden)drawRequest();
  paintFlow();
  buttons();
@@ -2247,15 +2259,16 @@ function drawTour(bar){
  progress.setAttribute('aria-valuetext',`Step ${pos+1} of ${list.length}`);
  $('#timeline').hidden=false;
  bar.innerHTML=list.map((s,i)=>progressStep(i,tourSigns.get(s.id),data.words[s.id-1])).join('');
- revealTourStep();
 }
-function revealTourStep(){
- const bar=$('#events'),now=bar.querySelector('[aria-current=step]');
- if(playing()||!now)return;
- const x=now.offsetLeft-bar.offsetLeft;
- if(x<bar.scrollLeft+5||x+now.offsetWidth+5>bar.scrollLeft+bar.clientWidth)bar.scrollLeft=x-bar.clientWidth/2;
+function revealCurrentStep(){
+ const bar=$('#events'),now=bar.querySelector('button[aria-current=step]');
+ if(!now||bar.scrollWidth<=bar.clientWidth)return;
+ const left=now.offsetLeft-bar.offsetLeft;
+ // Show upcoming actions if they fit, but never scroll past the active one.
+ if(playing()&&latest())bar.scrollLeft=Math.min(left-5,bar.scrollWidth-bar.clientWidth);
+ else if(left<bar.scrollLeft+5||left+now.offsetWidth+5>bar.scrollLeft+bar.clientWidth)bar.scrollLeft=left-bar.clientWidth/2;
 }
-window.addEventListener('resize',revealTourStep);
+window.addEventListener('resize',revealCurrentStep);
 function drawPicked(){
  if(picked&&picked.from!==steps()[opening()])picked=null;
  const on=!!picked&&!closed&&!error,bar=$('#events'),box=$('#picked');
@@ -2818,10 +2831,6 @@ function drawEvent(){
  const plan=latest()&&t?situations[t.i]:null,list=$('#events');
  const pending=plan?plan.steps.slice(t.done).map(a=>pendingStep(a,plan.why)).join(''):'';
  list.innerHTML=steps().map((x,i)=>progressStep(i,x.sign,x.title,x.note)).join('')+pending;
- const now=list.children[pos],left=now.offsetLeft-list.offsetLeft;
- const end=list.lastElementChild,right=end.offsetLeft-list.offsetLeft+end.offsetWidth+10;
- if(latest())list.scrollLeft=Math.min(left-5,right-list.clientWidth);
- else if(left<list.scrollLeft+5||left+now.offsetWidth+5>list.scrollLeft+list.clientWidth)list.scrollLeft=left-list.clientWidth/2;
 }
 // The bar beside the title fills while the work runs. Then it shows how long the work took.
 const calm=matchMedia('(prefers-reduced-motion:reduce)');let counting;

@@ -40,7 +40,7 @@ Choose **Offline demo** in the [live demo](http://127.0.0.1:8090/), open [demo/i
 
 **Short tour** and **Full tour** replay 12 and 61 recorded steps. Select a numbered action icon on the progress bar to jump or click a table row to highlight its changes. **Next** walks through the parts of a step before moving on. **Simulation** runs a local JavaScript model.
 
-The same icons identify actions across all modes. A small red cross marks a failed or declined action once its result is shown. Dashed icons in a guided situation show upcoming actions. Select **Next** to run them.
+The same icons identify actions across all modes. When the timeline is wider than the screen, drag the scrollbar beneath the icons or swipe sideways to browse without changing the selected step. In a tour, the solid line shows your progress. A small red cross marks a failed or declined action once its result is shown. Dashed icons in a guided situation show upcoming actions. Select **Next** to run them.
 
 ## Decisions and Why
 
