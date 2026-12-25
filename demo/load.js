@@ -32,6 +32,7 @@ const openLiveLoad = (() => {
         #live-load.weekly .elapsed{font-size:13px;color:var(--ink)}
         #live-load .counters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;font-size:13px}
         #live-load .counters progress{display:block;accent-color:var(--teal)}
+        #live-load .run .line .mark,#live-load .counters .mark{vertical-align:middle;margin-right:6px}
         #live-load .coverage,#live-load .posting{margin:10px 0 0;padding:7px 10px;background:#eff5f6;border-radius:6px;font-size:13px}
         #live-load .coverage.ok{color:var(--teal);background:var(--soft)}
         #weekly-back{padding:7px 10px;background:#e8eff1;margin-top:12px}
@@ -49,8 +50,8 @@ const openLiveLoad = (() => {
             billing:'Billing and payments', verifying:'Reconciling records', complete:'Complete', stopped:'Stopped', failed:'Failed'};
         get('.results').innerHTML = `
             <div class="counters">
-                <label>Orders loaded <b class="orders"></b><progress max="6000000" value="0"></progress></label>
-                <label>Invoices paid <b class="paid-count"></b><progress max="150000" value="0"></progress></label>
+                <label>${chip(['arrived'])}Orders loaded <b class="orders"></b><progress max="6000000" value="0"></progress></label>
+                <label>${chip(['payment'])}Invoices paid <b class="paid-count"></b><progress max="150000" value="0"></progress></label>
             </div>
             <h3>HTTP latency · 4 concurrent streams</h3>
             <div class="facts latency">${[50,95,99].map(p => metric('p'+p, '—')).join('')}</div>
@@ -139,7 +140,7 @@ const openLiveLoad = (() => {
             </fieldset>
             ${whyLinks({weeklyload:'Why 10,000 payments?',workers:'Why four workers?',dispatch:'Why run on the server?',timing:'What counts as latency?'})}
             <div class="run" hidden>
-                <div class="line"><b role="status"></b><button class="stop">Stop after batch</button></div>
+                <div class="line"><span>${chip(['load'])}<b role="status"></b></span><button class="stop">Stop after batch</button></div>
                 <progress aria-label="Requests completed"></progress>
                 <div class="label elapsed"></div>
                 <div class="results"></div>

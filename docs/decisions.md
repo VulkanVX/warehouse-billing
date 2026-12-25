@@ -34,12 +34,15 @@ Choose **Bill now**. Mantas has €50 in his wallet and an €80 invoice. The fu
 
 ## Why the demo and service work this way
 
+**The live demo runs the service's own Laravel payment handlers and billing commands.** Open the HTML on the computer running Docker. [Compare the two entry points](demo.md#what-runs) and try billing a demo wallet while viewing the same customer ID in the regular API.
+
 These are highlights from the searchable guide in both HTML modes. The guide labels recorded evidence separately from current execution. Timing comparisons used a shared host and distinct workloads. Each row describes the trade-off for its own experiment.
 
 | Decision | Why | Alternative considered | Cost or observation |
 |---|---|---|---|
 | Launch the regular API and live demo with [one Compose command](demo.md#start). | Reviewers can inspect real transactions on port 8090 and try the persistent API on port 8000. Separate Docker networks and PostgreSQL instances isolate the sample data. | Require two launches or connect the demo to the regular database. | Compose `include` needs 2.20.0 or later. Three extra containers stay idle between demos. The 10,000-payment workload starts on demand. [Service-only startup](demo.md#startup-options) avoids the idle cost. |
-| One HTML interface, Docker for live execution, JavaScript offline. | Reviewers can move from a recorded example to a real transaction. | Rebuild two separate interfaces or publish an open demo. | The live stack requires Docker. The offline tours, tests and source remain labeled as v1.0 material. |
+| Run the same code in private workers on the demo network. | Reviewers can observe real commits, retries and lock waits without risking service data. | Point the demo at port 8000 or maintain a second PHP implementation. | Extra workers and isolated PostgreSQL instances use memory. Tracing adds overhead. Demo-only controls can change timing or deliberately trigger failures. |
+| Use the same action icons across the HTML views. | Reviewers can follow a top-up, replay or charge from a recorded example into a live transaction. | Use separate visual conventions for each mode. | The mode label still matters. The tours replay v1.0 data, Simulation runs JavaScript and Live demo executes PHP and SQL. |
 | Keep both views in the same tab and load the offline view on first use. | Switching views preserves the live warehouse and recorded step independently. | Open a second tab or reload the controller on each switch. | The first switch loads a second copy of the interface. An idle warehouse can expire. |
 | [Check the local connection](demo.md#connection-status) when the reviewer clicks **Live demo**, then open the local controller in the same tab. | The file works offline until the reviewer requests live execution. One click is enough when Docker is ready. | Check on page load or require a separate check and a second click. | The check waits up to four seconds. Browsers can block checks from files, so the instructions include a direct link. A visible live page checks its idle session every 15 seconds. |
 | Keep the controller on loopback and use separate databases. | A reset or injected failure must leave other sessions and real data alone. | Share one database across reviewers. | Cloning and lifecycle management use resources. Up to 12 sessions can coexist, including load jobs. |

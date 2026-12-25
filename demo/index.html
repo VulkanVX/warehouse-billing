@@ -281,12 +281,14 @@ td .glyph svg,td .tag>svg{width:min(14px,1.05em);height:min(14px,1.05em)}
 #timeline{display:flex;align-items:center;gap:10px}#timeline[hidden]{display:none}#events{flex:1;min-width:0}
 #events.picking li:not(.hit) .mark{opacity:.28}#events.picking .hit .mark{opacity:1;box-shadow:0 0 0 2px #e4a032}
 #events.picking [aria-current] .mark{outline-offset:2.5px}
-#events .mark{font:600 11px var(--mono)}
+body:not(.play) #events{padding-bottom:24px}
+body:not(.play) #events button{position:relative}
+#events .step-no{position:absolute;top:calc(100% + 4px);left:0;right:0;font:600 11px/15px var(--mono);color:var(--dim)}
+#events [aria-current] .step-no{color:var(--teal);font-weight:700}
 body:not(.play) #events::after{display:none}
 body:not(.play) #events li+li{flex:1}
 body:not(.play) #events li+li::before{flex:1;min-width:9px}
-body:not(.play) #events li.done .mark{background:var(--teal);color:white}
-body:not(.play) #events li:not(.done) .mark{opacity:1}
+body:not(.play) #events li:not(.done) .mark{opacity:.68}
 body:not(.play) #speed{display:none}
 #tour-progress{display:block;width:100%;height:5px;border:0;background:#dfe8eb;accent-color:var(--teal)}
 #tour-progress::-webkit-progress-bar{background:#dfe8eb}
@@ -297,7 +299,8 @@ body:not(.play) #speed{display:none}
 #picked b{margin:0 5px 0 6px;font-weight:600;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #picked button{height:24px;padding:0 6px;font-size:12px;border-radius:12px;color:#345a6a}#picked button:hover:enabled{background:#e8f4f1}#picked button:disabled{opacity:.35}
 #picked svg{width:13px;height:13px}#picked .nth{font:600 11px var(--mono);color:var(--dim);white-space:nowrap}
-#events .todo{width:9px;height:9px;border-radius:50%;background:#fff;border:2px solid #b5c6cd}
+#events .todo{display:flex}
+#events .todo .mark{outline:1px dashed #829aa6;outline-offset:1px}
 #history{position:absolute;z-index:4;right:0;top:calc(100% + 5px);width:min(470px,92vw);max-height:min(56dvh,430px);overflow:auto;scrollbar-width:thin;border:1px solid #c9dade;border-radius:8px;background:#fff;box-shadow:0 9px 28px #16354233;padding:5px}
 #history button{display:grid;grid-template-columns:24px 22px minmax(0,1fr) auto;gap:2px 9px;width:100%;padding:5px 7px;text-align:left;font-size:13px;font-weight:500;color:var(--ink);white-space:normal;border-radius:5px}
 #history button[aria-current]{background:#e1f4ed}
@@ -492,11 +495,11 @@ const data={"sha":"6bf9de7e2daa10d0bd7621e99304f36cce3c2bc0a77b5b7663c6d0f36c647
       "items": [
         {
           "key": "modes",
-          "when": "Live PostgreSQL and offline simulation",
-          "what": "Live demo connects automatically to the private Laravel workers and a disposable PostgreSQL warehouse through the local controller. Offline demo keeps the two recorded tours and the JavaScript simulation separate. Switching back resumes the live session while it is active.",
-          "why": "A reviewer can explore without installing anything, then verify the same payment rules against a real database.",
-          "instead": "A simulation alone cannot demonstrate SQL locks or commits. Separate interfaces would make the two versions harder to compare.",
-          "trade": "The offline view loads once on the first switch. It preserves both histories without copying live data to the simulation. Idle warehouses expire after 30 minutes. The standalone file stays offline until you select Live demo. Offline timings describe browser work. Recorded tests, source and tour data belong to v1.0.",
+          "when": "Does Live demo use the same billing code as the regular API?",
+          "what": "Yes. Live demo runs the same Laravel payment routes, wallet logic and Artisan billing commands. Open the HTML on the computer running Docker. Port 8090 uses private workers and isolated PostgreSQL data. It works even when the regular API on port 8000 is stopped.",
+          "why": "You can inspect real SQL, locks and commits, then restart a demo warehouse without changing the regular wallets. The action icons mean the same thing across modes. Only Live demo executes PHP and SQL.",
+          "instead": "Connecting to port 8000 would put regular data at risk during resets. A second PHP implementation could drift from the service. Offline tours replay v1.0 results and Simulation uses JavaScript.",
+          "trade": "Separate workers and databases use extra memory. Request tracing adds time. The demo supplies sample data, a controlled scheduler clock and optional failures. Each idle warehouse expires after 30 minutes.",
           "steps": [],
           "related": [
             "deploy",
@@ -522,7 +525,7 @@ const data={"sha":"6bf9de7e2daa10d0bd7621e99304f36cce3c2bc0a77b5b7663c6d0f36c647
         {
           "key": "session",
           "when": "A separate warehouse for each session",
-          "what": "Each playground starts with a fresh database. Restart replaces this tab’s warehouse. Each load test has its own data.",
+          "what": "Each live tab runs the same Laravel billing code as the regular service on a fresh PostgreSQL database. Restart replaces this tab’s warehouse. Each load test has its own data.",
           "why": "A failed payment, reset or deliberate fault in one demonstration should leave the others alone.",
           "instead": "Resetting a shared database could erase another reviewer’s work or mix two sets of receipts.",
           "trade": "Clones use storage. The controller admits up to 12 sessions including load runs. It reclaims sessions idle for 30 minutes on a later request. End session releases a playground explicitly.",
@@ -2229,12 +2232,21 @@ function pick(t,i){
  for(const [card,top] of scrolled)$('#'+card).scrollTop=top; // The row stays under the mouse.
  $(`#${t} tr[data-k="${i}"]`).focus({preventScroll:true});
 }
+// One progress marker for a recorded step, a simulated action or a live request.
+function progressStep(i,sign,title,note=''){
+ const label=esc(title),current=i===pos;
+ // A recorded step reveals its outcome only when the tour reaches the result.
+ const icon=playing()||i<pos||(current&&shown())?sign:[sign[0]];
+ const number=playing()?'':`<span class="step-no" aria-hidden="true">${i+1}</span>`;
+ return `<li class="${i<=pos?'done':''}"><button data-step="${i}" tabindex="${current?0:-1}" ${current?'aria-current="step"':''}
+  title="${i+1} · ${label}${note?'&#10;'+esc(note):''}" aria-label="Step ${i+1}: ${label}">${chip(icon)}${number}</button></li>`;
+}
 function drawTour(bar){
  const list=steps(),progress=$('#tour-progress');
  progress.max=list.length;progress.value=pos+1;
  progress.setAttribute('aria-valuetext',`Step ${pos+1} of ${list.length}`);
  $('#timeline').hidden=false;
- bar.innerHTML=list.map((s,i)=>`<li class="${i<=pos?'done':''}"><button data-step="${i}" tabindex="${i===pos?0:-1}" ${i===pos?'aria-current="step"':''} title="${i+1} · ${esc(data.words[s.id-1])}" aria-label="Step ${i+1}: ${esc(data.words[s.id-1])}"><span class="mark calm">${i+1}</span></button></li>`).join('');
+ bar.innerHTML=list.map((s,i)=>progressStep(i,tourSigns.get(s.id),data.words[s.id-1])).join('');
  revealTourStep();
 }
 function revealTourStep(){
@@ -2334,12 +2346,12 @@ function indentRequestJson(raw){
   return token===':'?': ':token;
  }).join('');
 }
+const requestLine=/^((?:\d+ × )?)(GET|POST) (\S+)(.*)$/m;
 function httpRequest(command){
  const lines=command.split(/\r?\n/);
- const pattern=/^((?:\d+ × )?)(GET|POST) (\S+)(.*)$/;
- const index=lines.findIndex(line=>pattern.test(line));
+ const index=lines.findIndex(line=>requestLine.test(line));
  if(index<0)return null;
- const [,prefix,method,target,suffix]=pattern.exec(lines[index]);
+ const [,prefix,method,target,suffix]=requestLine.exec(lines[index]);
  const [path,query]=/^([^?]*)(\?.*)?$/.exec(target).slice(1);
  const coloredQuery=query?`<span class="terminal-key">${esc(query)}</span>`:'';
  const line=`${esc(prefix)}<span class="terminal-method">${method}</span> ${esc(path)}${coloredQuery}${esc(suffix)}`;
@@ -2727,18 +2739,22 @@ function tell(a,reply,before,after){
  }
 }
 
+function httpIcon(method,path){
+ const kind=/\/(top-up|charge)$/.exec(path)?.[1];
+ return method==='GET'?'look':kind==='top-up'?'topup':kind??'custom';
+}
 // Which icon an event gets, and whether it was refused.
 function signOf(a,reply,before,after){
  const refused=!!reply.refused;
  switch(a.do){
   case 'http':{
-   const kind=/\/(top-up|charge)$/.exec(a.path)?.[1],same=before.wallet_entries.length===after.wallet_entries.length;
+   const kind=httpIcon(a.method,a.path),same=before.wallet_entries.length===after.wallet_entries.length;
    if(a.again)return ['again',reply.http!==200,same?'calm':kind==='charge'?'out':'in']; // Always the same icon. Its colour says whether money moved.
-   if(a.method==='POST'&&kind&&reply.http===200&&same)return ['again',false];
-   return [a.method==='GET'?'look':kind==='top-up'?'topup':kind??'custom',reply.http!==200];
+   if(a.method==='POST'&&kind!=='custom'&&reply.http===200&&same)return ['again',false];
+   return [kind,reply.http!==200];
   }
   case 'twice':return ['twice',!reply.replies.some(r=>r.http===200)];
-  case 'order':case 'status':return [{ordered:'order',arrived:'arrived',problem:'problem'}[a.status],refused];
+  case 'order':case 'status':return [statusIcon[a.status],refused];
   case 'time':return [reply.runs.some(r=>r.summary)?'bill':'time',reply.runs.some(r=>r.summary?.complete===false||r.summary?.failed||r.violations)];
   case 'bill':return ['bill',refused||reply.summary?.complete===false||!!reply.summary?.failed];
   case 'burst':return ['load',reply.failed===reply.sent];
@@ -2748,6 +2764,18 @@ function signOf(a,reply,before,after){
   default:return [{remove:'remove',delete:'remove',client:'customer',tamper:'edit'}[a.do],refused];
  }
 }
+// Both v1.0 tours reference the same fixed recording IDs. Preserve the archive
+// and use its actual replies and wallet snapshots, without executing requests.
+const recordedActions={2:'bill',4:'bill',8:'books',10:'twice',21:'bill',22:'bill',56:'monday',57:'start',58:'bill',59:'order',60:'bill',61:'books'};
+const recordedRetries=new Set([6,14,16,19,26,27,55]);
+function recordedSign(s){
+ if(recordedActions[s.id])return [recordedActions[s.id],!!(s.result.rolled_back||s.result.failed)];
+ const request=requestLine.exec(s.command);
+ if(!request)return ['custom',!!s.result.rolled_back];
+ const [,,method,path]=request;
+ return signOf({do:'http',method,path,again:recordedRetries.has(s.id)},s.result,data.snapshots[s.b],data.snapshots[s.a]);
+}
+const tourSigns=live?null:new Map(data.walk.map(s=>[s.id,recordedSign(s)]));
 const chip=([kind,no,tone]=['start'],n=14)=>`<span class="mark ${tone||marks[kind][0]} ${no?'no':''}">${svg(marks[kind][1],n)}</span>`;
 // A step that adds this many rows gets the purple icon.
 const LOAD=50,adds=s=>s.dbBefore===s.dbAfter?0:tables.reduce((n,t)=>n+Math.max(0,s.dbAfter[t].length-s.dbBefore[t].length),0);
@@ -2760,6 +2788,26 @@ function money(s){
  for(const e of s.dbAfter.wallet_entries.slice(s.dbBefore.wallet_entries.length)){const n=BigInt(e.delta_cents);if(n>0n)into+=n;else out-=n}
  return (into?`<span class="moved in" title="Money in">+${euro(into)}</span>`:'')+(out?`<span class="moved out" title="Money out">−${euro(out)}</span>`:'');
 }
+// Preview the planned action without evaluating a future step or predicting its result.
+function pendingIcon(a,why){
+ if(a==='again')return 'again';
+ if(a===due)return 'monday';
+ if(typeof a==='function')return why==='cursor'?'look':'time';
+ if(a.do==='http')return httpIcon(a.method,a.path);
+ if(a.do==='fault')return a.name;
+ if(a.do==='status')return statusIcon[a.status];
+ return a.do==='tamper'?'edit':a.do;
+}
+const pendingLabels={
+ look:'Read wallet',topup:'Add money',charge:'Charge',twice:'Concurrent charges',again:'Send again',
+ bill:'Bill now',monday:'Next Monday',time:'Advance time',books:'Check books',edit:'Edit balance',
+ arrived:'Order arrives',problem:'Problem order',remove:'Remove order',lock:'Wallet lock',
+ service:'Service availability',database:'Database availability',crash:'Simulate a crash'
+};
+function pendingStep(a,why){
+ const kind=pendingIcon(a,why),label='Upcoming · '+pendingLabels[kind];
+ return `<li><span class="todo" role="img" aria-label="${label}" title="${label}">${chip([kind])}</span></li>`;
+}
 // The current event: its icon, the money it moved, and the progress bar with every event so far.
 function drawEvent(){
  const s=step(),blocked=closed||!!error,t=story();
@@ -2767,10 +2815,13 @@ function drawEvent(){
  if(blocked)return;
  $('#badge').innerHTML=chip(s.sign,20);showSpeed(s);
  $('#log').innerHTML=`${pos+1} / ${steps().length} ${icons.down}`;
- const todo=latest()&&t?situations[t.i].steps.length-t.done:0,list=$('#events');
- list.innerHTML=steps().map((x,i)=>`<li class="${i<=pos?'done':''}"><button data-step="${i}" tabindex="${i===pos?0:-1}" ${i===pos?'aria-current="step"':''} title="${i+1} · ${esc(x.title)}&#10;${esc(x.note)}" aria-label="Step ${i+1}: ${esc(x.title)}">${chip(x.sign)}</button></li>`).join('')+'<li><span class="todo" title="Still to come"></span></li>'.repeat(todo);
- const now=list.children[pos],right=now.offsetLeft-list.offsetLeft+now.offsetWidth+todo*18+16;
- if(right>list.scrollLeft+list.clientWidth||now.offsetLeft-list.offsetLeft<list.scrollLeft+30)list.scrollLeft=latest()?right:now.offsetLeft-list.offsetLeft-list.clientWidth/2;
+ const plan=latest()&&t?situations[t.i]:null,list=$('#events');
+ const pending=plan?plan.steps.slice(t.done).map(a=>pendingStep(a,plan.why)).join(''):'';
+ list.innerHTML=steps().map((x,i)=>progressStep(i,x.sign,x.title,x.note)).join('')+pending;
+ const now=list.children[pos],left=now.offsetLeft-list.offsetLeft;
+ const end=list.lastElementChild,right=end.offsetLeft-list.offsetLeft+end.offsetWidth+10;
+ if(latest())list.scrollLeft=Math.min(left-5,right-list.clientWidth);
+ else if(left<list.scrollLeft+5||left+now.offsetWidth+5>list.scrollLeft+list.clientWidth)list.scrollLeft=left-list.clientWidth/2;
 }
 // The bar beside the title fills while the work runs. Then it shows how long the work took.
 const calm=matchMedia('(prefers-reduced-motion:reduce)');let counting;
@@ -3142,7 +3193,7 @@ if(live){
   view.showModal();
  };
  $('#live-demo').onclick=()=>modal('Live demo',pre('Local PHP · Laravel · PostgreSQL')+
-  whyLinks({modes:'Why two modes?',session:'Why separate sessions?',faults:'Which failures are real?'})+
+  whyLinks({modes:'Same billing code?',session:'Why separate sessions?',faults:'Which failures are real?'})+
   '<p>Choose Bill now, then Add money for Mantas. Inspect backend shows each SQL statement and the changes to the wallet.</p>'+
   '<p>Open Situations to try a lost commit confirmation. Use Restart to reset this tab’s warehouse.</p>'+
   '<p>The scheduler clock, service pause and lost replies are controlled here. Database off directs the app to an unavailable database. Crash next save terminates a real database connection. Each tab uses disposable data.</p>');
@@ -3179,7 +3230,7 @@ if(live){
   if(ready){closeDialog();return location.assign(home)}
   modal('Start the live demo','<div id="live-setup">'+
    '<p role="status"><b>Could not reach the local demo.</b> The tours and simulation are still available offline.</p>'+
-   '<p>Start Docker with Linux containers and Compose 2.20 or later. In the <a href="https://github.com/VulkanVX/warehouse-billing" target="_blank" rel="noopener noreferrer">GitHub repository</a>, choose <b>Code → Download ZIP</b> and extract it.</p>'+
+   '<p>On this computer, start Docker with Linux containers and Compose 2.20 or later. In the <a href="https://github.com/VulkanVX/warehouse-billing" target="_blank" rel="noopener noreferrer">GitHub repository</a>, choose <b>Code → Download ZIP</b> and extract it.</p>'+
    '<p>Open a terminal in the folder containing <b>compose.yaml</b> and run</p>'+
    pre('docker compose up')+
    '<p><b>Leave the terminal open.</b> Once the containers start, select <b>Try again</b>. The demo on port 8090 and the regular API on port 8000 use separate databases.</p>'+

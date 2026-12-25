@@ -18,7 +18,7 @@ docker compose up
 
 **Leave this terminal open.** The first build downloads dependencies. Once the containers start, click **Live demo** in the [downloaded HTML](https://github.com/VulkanVX/warehouse-billing/releases/latest/download/warehouse-billing-demo.html) or open **[127.0.0.1:8090](http://127.0.0.1:8090/)**. **Live · PostgreSQL** confirms the connection. No local PHP installation, credentials or paid services are required.
 
-The demo runs real Laravel requests and billing commands on disposable data. The [regular API on port 8000](http://127.0.0.1:8000/clients/1) starts alongside it on a separate Docker network with its own persistent PostgreSQL database. Both are unauthenticated. Keep them on localhost.
+**The live demo runs the same Laravel payment and billing code as the [regular service](http://127.0.0.1:8000/clients/1).** Open the HTML on the computer running Docker. Port 8090 uses private Laravel workers and isolated PostgreSQL data, so it works independently of port 8000. Resetting the demo leaves the regular wallets untouched. [How it works](docs/demo.md#what-runs)
 
 Switch between **Offline demo** and **Live demo** in the header. Returning resumes the same warehouse while the session is active. Idle sessions expire after 30 minutes. Use **Restart** for fresh data. [Startup options and port conflicts](docs/demo.md#startup-options)
 
@@ -33,7 +33,7 @@ For a lost commit confirmation, open **Situations** and choose the first recover
 
 ## Offline demo
 
-Choose **Offline demo** or open [demo/index.html](demo/index.html) from the extracted folder. The same HTML file works without Docker. **Short tour** (12 steps) and **Full tour** (61) replay recorded data. Select a number on the progress bar to jump. **Simulation** runs in JavaScript.
+Choose **Offline demo** or open [demo/index.html](demo/index.html) from the extracted folder. **Short tour** (12 steps) and **Full tour** (61) replay recorded data. Select a numbered action icon to jump. **Simulation** runs in JavaScript. Both work offline without Docker.
 
 From the file, click **Live demo**. It checks `127.0.0.1:8090` on this computer and opens the live controls in the same tab when ready. Otherwise, follow the startup instructions and click **Try again**, or **Continue offline**.
 
@@ -43,7 +43,7 @@ Select **Decisions** in either demo or press **Why** on a step. Search for “10
 
 ## Start the service
 
-The API and scheduler already run with `docker compose up`. To start only the service and its dependencies from a stopped project, use `docker compose up app scheduler`. This saves the memory used by the demo and its two PostgreSQL containers.
+The API and scheduler already run with `docker compose up`. Both web interfaces are unauthenticated. Keep them on localhost. To start only the regular service and its dependencies from a stopped project, use `docker compose up app scheduler`.
 
 To bill the regular sample orders, open a **second terminal in the same folder** and run
 

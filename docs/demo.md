@@ -38,7 +38,9 @@ If the check fails or takes over four seconds, the file shows the Docker command
 
 Choose **Offline demo** in the [live demo](http://127.0.0.1:8090/), open [demo/index.html](../demo/index.html) from the extracted project or [download the single HTML file](https://github.com/VulkanVX/warehouse-billing/releases/latest/download/warehouse-billing-demo.html). Opening the file offline needs no Docker. Live execution requires the [source project and local containers](#start).
 
-**Short tour** and **Full tour** replay 12 and 61 recorded steps. Select a number on the progress bar to jump or click a table row to highlight its changes. **Next** walks through the parts of a step before moving on. **Simulation** runs a local JavaScript model. Choose **Decisions** in the header to explore the rules or read the [decision guide](decisions.md).
+**Short tour** and **Full tour** replay 12 and 61 recorded steps. Select a numbered action icon on the progress bar to jump or click a table row to highlight its changes. **Next** walks through the parts of a step before moving on. **Simulation** runs a local JavaScript model.
+
+The same icons identify actions across all modes. A small red cross marks a failed or declined action once its result is shown. Dashed icons in a guided situation show upcoming actions. Select **Next** to run them.
 
 ## Decisions and Why
 
@@ -62,8 +64,17 @@ Back and Next inspect stored snapshots. A new action runs against the latest sta
 
 ## What runs
 
+**Both services execute the same Laravel payment and billing code.** The downloaded HTML checks this computer's loopback address, so open it on the machine running Docker. Once connected, its live controls use the demo controller on port 8090. The regular API on 8000 can be stopped without interrupting the demo.
+
+| Action | Shared implementation | How the demo runs it |
+|---|---|---|
+| Read a wallet, top up or charge | [Laravel routes](../routes/api.php) and [client controller](../app/Http/ClientController.php) | The [regular server](../public/index.php) and [private demo workers](../demo/api.php) load the same [HTTP bootstrap](../bootstrap/http.php). The demo records the HTTP exchange and SQL in its own session. |
+| Generate invoices and reconcile | The same Artisan commands, including [invoices:generate](../app/Console/Commands/GenerateInvoices.php) | [Playground](../demo/Playground.php) calls Artisan. The [weekly load test](../demo/WeeklyDemo.php) runs the due command on a separate disk-backed database. |
+
+To see the isolation, open [regular client 2](http://127.0.0.1:8000/clients/2). In the live demo, click **Bill now → Add money → Inspect backend**. The demo shows Mantas's €80 invoice paid. Refresh the regular client response. The demo leaves that wallet and its invoices unchanged.
+
 - [The same HTML](../demo/index.html) opens directly in offline mode or connects to [the local controller](../demo/router.php) when served by the demo stack. From the live page, **Offline demo** loads the recorded view once inside the current tab. **Live demo** returns to the same warehouse. This preserves the live session on a switch and keeps the browser simulation separate. Reloading the page starts over. The archived test and source views refer to v1.0.
-- Payments use HTTP inside the demo container, through Laravel's HTTP kernel and the existing routes. Billing and reconciliation use Laravel's Artisan dispatcher. Orders, test customers and deliberate balance edits are database fixtures. They are outside the billing API.
+- Sample customers, order changes and deliberate balance edits are demo fixtures. Tracing, a controlled scheduler clock and injected faults affect the demonstration. Its timings include instrumentation.
 - Each completed action reads the session's PostgreSQL tables again. The action time covers execution on the demo server before that readback. Individual HTTP times include the internal round trip and lock waits. Query times come from Laravel's successful query events. They exclude failed statements and do not have to add up to elapsed time. The trace is diagnostic and adds overhead. Use [the benchmark](benchmark.md) for performance measurements.
 - The scheduler clock is a controlled Vilnius time. A jump asks the real weekly command once at its destination. PostgreSQL still timestamps records using its own clock. Service off pauses dispatch. Database off directs new application connections to a missing database. Lock recreates a real row lock during each action. Lose next reply hides a returned response from the simulated caller. The separate post-commit example injects an error at the application boundary. Neither reproduces packet loss on a network.
 - The playground normally uses two private payment workers. **High load** has a fixed weekly workload and three shorter payment scenarios. Each uses four concurrent HTTP streams. The **Offline demo → Simulation → High load** examples run in the browser.
