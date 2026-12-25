@@ -14,8 +14,25 @@ services:
       timeout: 4s
       retries: 45
 
+  # One disk-backed instance exclusively for the large weekly fixture. No host port.
+  weekly-db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_USER: presenter
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: local-demo-only
+    volumes:
+      - weekly_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "presenter", "-d", "postgres"]
+      interval: 2s
+      timeout: 4s
+      retries: 45
+
   demo:
-    build: .
+    build:
+      context: .
+      target: playground
     init: true
     command: ["sh", "demo/start.sh"]
     environment:
@@ -27,6 +44,8 @@ services:
     depends_on:
       sandbox:
         condition: service_healthy
+      weekly-db:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${DEMO_PORT:-8090}:8090"
     healthcheck:
@@ -34,3 +53,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+
+volumes:
+  weekly_data:

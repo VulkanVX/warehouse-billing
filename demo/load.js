@@ -1,4 +1,4 @@
-// Each run owns a fresh database. Let a previous dialog finish cleanup before starting another.
+// Each run owns an isolated database. Wait for the previous dialog's cleanup before starting another.
 const openLiveLoad = (() => {
     let active = Promise.resolve();
     const modes = {
@@ -20,14 +20,107 @@ const openLiveLoad = (() => {
         #live-load .stop{padding:5px 9px;background:#ffede1;color:#953d1b}
         #live-load .warn{color:#953d1b;overflow-wrap:anywhere}
         #live-load .run{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+        #live-load #weekly-load{background:#123543;color:white;width:100%;padding:12px 14px;white-space:normal;text-align:left;justify-content:start;gap:12px}
+        #live-load #weekly-load:hover:enabled{background:#215265}
+        #weekly-load .glyph{color:#a8e7d5}
+        #weekly-load small{display:block;color:#a8e7d5;font-weight:500;margin-top:3px}
+        #weekly-load svg:last-child{margin-left:auto}
+        #live-load .weekly-note{margin:8px 0 15px;color:var(--dim);font-size:13px}
+        #live-load .quick{border-top:1px solid var(--line);padding-top:12px}
+        #live-load.weekly .run{margin:0;padding:0;border:0}
+        #live-load.weekly .elapsed{font-size:13px;color:var(--ink)}
+        #live-load .counters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;font-size:13px}
+        #live-load .counters progress{display:block;accent-color:var(--teal)}
+        #live-load .coverage,#live-load .posting{margin:10px 0 0;padding:7px 10px;background:#eff5f6;border-radius:6px;font-size:13px}
+        #live-load .coverage.ok{color:var(--teal);background:var(--soft)}
+        #weekly-back{padding:7px 10px;background:#e8eff1;margin-top:12px}
+        @media(max-width:480px){
+            #live-load .counters{grid-template-columns:1fr;gap:4px}
+            #live-load #weekly-load{gap:7px;padding:10px}
+            #live-load .reconciliation .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+        }
     `;
     document.head.append(style);
+
+    // Keep requests mounted while the counters update, including any SQL the viewer has expanded.
+    function weeklyView(get) {
+        const phases = {queued:'Waiting for workers', preparing:'Preparing PostgreSQL', seeding:'Loading orders',
+            billing:'Billing and payments', verifying:'Reconciling records', complete:'Complete', stopped:'Stopped', failed:'Failed'};
+        get('.results').innerHTML = `
+            <div class="counters">
+                <label>Orders loaded <b class="orders"></b><progress max="6000000" value="0"></progress></label>
+                <label>Invoices paid <b class="paid-count"></b><progress max="150000" value="0"></progress></label>
+            </div>
+            <h3>HTTP latency · 4 concurrent streams</h3>
+            <div class="facts latency">${[50,95,99].map(p => metric('p'+p, '—')).join('')}</div>
+            <h3>Run times</h3>
+            <div class="facts times">${['Payment window','Weekly command','Server elapsed'].map(t => metric(t, '—')).join('')}</div>
+            <p class="label">The payment window runs inside the weekly command. Server elapsed includes setup and verification. Browser elapsed includes the latest progress check.</p>
+            <p class="coverage"></p>
+            <h3 class="inspect-title" hidden>Backend request breakdown</h3>
+            <div class="trace"></div>
+            <div class="reconciliation"></div>`;
+        const example = (key, title, op) => {
+            const trace = get('.results .trace');
+            if (!op || trace.querySelector(`[data-example="${key}"]`)) return;
+            get('.inspect-title').hidden = false;
+            const row = op.posting;
+            const posting = row ? `<p class="posting">Wallet entry #${esc(String(row.entry))} · €${esc(row.before)} → €${esc(row.after)} · Receipt ${esc(row.key)}</p>` : '';
+            trace.insertAdjacentHTML('beforeend', `<details class="execution" data-example="${key}">
+                <summary>${title} · ${op.ms.toFixed(2)} ms</summary>${posting}${renderTrace.operation(op)}</details>`);
+        };
+        const update = (selector, n) => {
+            const label = get(selector), bar = label.nextElementSibling;
+            bar.value = n ?? 0;
+            label.textContent = count(bar.value)+' / '+count(bar.max);
+        };
+        const eur = value => '€'+String(value).replace(/\B(?=(\d{3})+\.)/g, ',');
+        return (r, elapsed) => {
+            const done = r.state === 'complete', t = r.totals;
+            const verified = done && r.verified === true && r.overlap === true && r.sent === r.total && !!t;
+            const phase = r.queued ? 'queued' : r.phase;
+            if (!get('.stop').disabled || r.state !== 'running')
+                get('[role=status]').textContent = 'Weekly billing · '+(phases[phase] ?? 'Preparing');
+            get('.elapsed').textContent = count(r.sent)+' / 10,000 payments · Browser elapsed '+clockText(elapsed);
+            update('.orders', r.orders ?? t?.orders);
+            update('.paid-count', r.paid);
+            for (const [i,p] of [50,95,99].entries()) {
+                const ms = r.latency?.['p'+p];
+                if (r.sent && Number.isFinite(ms)) get(`.latency .fact:nth-child(${i+1}) b`).textContent = ms.toFixed(2)+' ms';
+            }
+            [r.ms, r.weekly_ms, r.elapsed_ms].forEach((ms,i) => {
+                if (Number.isFinite(ms)) get(`.times .fact:nth-child(${i+1}) b`).textContent = clockText(ms);
+            });
+            const coverage = get('.coverage');
+            coverage.classList.toggle('ok', r.overlap === true);
+            coverage.classList.toggle('warn', r.overlap === false);
+            coverage.textContent = r.overlap === true ? 'Coverage confirmed · All 10,000 payments finished during weekly billing.' :
+                r.overlap === false ? 'Incomplete coverage · Billing did not span the payment window.' :
+                r.state === 'running' ? 'Checking payment overlap with weekly billing…' : 'Payment overlap unconfirmed.';
+            example('top-up','Top-up request',r.examples?.['top-up']);
+            example('charge','Charge request',r.examples?.charge);
+            example('slowest','Slowest request',r.sample);
+            if (r.state === 'running') return;
+            if (r.billing) get('.results .trace').insertAdjacentHTML('beforeend',
+                `<details class="execution command"><summary>Weekly command · ${clockText(r.weekly_ms)}</summary>
+                 <pre>php artisan invoices:generate --if-due --json</pre>
+                 <pre>${esc(JSON.stringify(r.billing,null,2))}</pre></details>`);
+            get('.reconciliation').innerHTML = `<h3>PostgreSQL · <span class="${verified ? 'pass' : 'warn'}">
+                ${verified ? 'Verified and reconciled' : done ? 'Verification failed' : 'Partial run · unverified'}</span></h3>`;
+            if (done && t) get('.reconciliation').insertAdjacentHTML('beforeend', `<div class="facts">
+                ${metric('Receipts',count(t.receipts))}${metric('Payment entries',count(t.entries))}${metric('Balance',eur(t.balance))}
+                ${metric('Orders',count(t.orders))}${metric('Invoices',count(t.invoices))}${metric('Collected',eur(t.collected))}</div>`);
+        };
+    }
 
     return async function openLiveLoad() {
         let size = 100;
         modal('High load · Live PostgreSQL', `<div id="live-load">
-            <p class="lead">High load uses 4 HTTP workers. Two extra workers start for the run and stop afterwards. Each run has its own 100 wallets at €100 each. Your playground stays unchanged.</p>
             <fieldset disabled>
+                <button id="weekly-load" data-kind="weekly">${glyph('monday',24)}<span>Weekly billing · 10,000 payments
+                    <small>150,000 clients · 6,000,000 orders · 4 concurrent HTTP streams</small></span>${icons.next}</button>
+                <p class="weekly-note">Run 5,000 top-ups and 5,000 charges during weekly billing with the regular optimized Laravel service. This fixed run uses a separate PostgreSQL instance with persistent disk storage. Allow several minutes and extra disk space. You can stop early.</p>
+                <p class="lead quick"><b>Payment scenarios</b> · 4 HTTP workers. Two extra workers start for the run and stop afterwards. Each run has its own 100 wallets at €100 each. Your playground stays unchanged.</p>
                 <div class="line"><b>HTTP requests</b><div class="sizes" role="group" aria-label="Request count">
                 ${[100,1000,10000].map(n => `<button data-size="${n}" aria-pressed="${n === size}">${count(n)}</button>`).join('')}</div></div>
                 ${Object.entries(modes).map(([kind,[title,text]]) => `<button class="pick" data-kind="${kind}">
@@ -39,10 +132,19 @@ const openLiveLoad = (() => {
                 <div class="label elapsed"></div>
                 <div class="results"></div>
                 <p class="warn" role="alert"></p>
+                <button id="weekly-back" hidden>Back to scenarios</button>
             </div></div>`);
         const panel = $('#live-load'), dialog = $('#dialog');
         const get = selector => panel.querySelector(selector);
         const choices = get('fieldset'), stop = get('.stop'), progress = get('progress'), status = get('[role=status]');
+        const back = get('#weekly-back'), warning = get('[role=alert]');
+        back.onclick = () => {
+            panel.classList.remove('weekly');
+            choices.hidden = false;
+            get('.run').hidden = back.hidden = true;
+            get('.results').textContent = '';
+            get('#weekly-load').focus();
+        };
         await active;
         if (!panel.isConnected || !dialog.open) return;
         choices.disabled = false;
@@ -56,42 +158,52 @@ const openLiveLoad = (() => {
         };
 
         async function run(kind) {
+            const weekly = kind === 'weekly';
+            stop.textContent = weekly ? 'Stop run' : 'Stop after batch';
+            panel.classList.toggle('weekly', weekly);
+            choices.hidden = weekly;
             choices.disabled = true;
             get('.run').hidden = stop.hidden = stop.disabled = false;
-            get('.elapsed').textContent = get('.results').textContent = get('.warn').textContent = '';
-            progress.max = size;
+            get('.elapsed').textContent = get('.results').textContent = warning.textContent = '';
+            progress.max = weekly ? 10000 : size;
             progress.value = 0;
             status.textContent = 'Preparing a private warehouse…';
+            const showWeekly = weekly && weeklyView(get);
+            if (weekly) { dialog.scrollTop = 0; stop.focus({preventScroll:true}); }
             const started = performance.now();
             let session, cancellation, report;
             const cancel = () => {
                 stop.disabled = true;
-                status.textContent = 'Stopping after this batch…';
+                status.textContent = weekly ? 'Stopping and removing the private database…' : 'Stopping after this batch…';
                 if (!session || cancellation) return;
                 cancellation = rpc('cancel', {}, session).then(reply => {
                     if (!reply.ok) throw new Error();
-                }).catch(() => { get('.warn').textContent = 'Cancellation could not be confirmed. Checking the server…'; });
+                }).catch(() => { warning.textContent = 'Cancellation could not be confirmed.'; });
             };
             stop.onclick = cancel;
             dialog.addEventListener('close', cancel);
             try {
-                ({session} = await rpc('start', {mode:'server-load', kind, count:size}));
+                ({session} = await rpc('start', weekly ? {mode:'weekly'} : {mode:'server-load', kind, count:size}));
                 if (!session) throw new Error('Could not start the load test.');
                 if (stop.disabled || !dialog.open || !panel.isConnected) cancel();
                 // The worker dispatches payments independently. Polling only observes its progress.
                 for (;;) {
                     report = await rpc('progress', {}, session);
-                    if (report.state === 'failed') throw new Error('The server stopped the run. Check the demo logs.');
-                    if (report.total !== size || !Number.isInteger(report.sent) || report.sent < progress.value || report.sent > size)
+                    if (report.total !== progress.max || !Number.isInteger(report.sent) || report.sent < progress.value || report.sent > progress.max)
                         throw new Error('Unexpected progress from the load test.');
                     progress.value = report.sent;
-                    if (!stop.disabled) status.textContent = report.queued ? 'Waiting for load workers…' :
-                        modes[kind][0]+' · '+count(report.sent)+' / '+count(size);
-                    get('.elapsed').textContent = 'Active server '+clockText(report.ms)+' · Server loop '+clockText(report.elapsed_ms)
-                        +' · Browser elapsed '+clockText(performance.now()-started);
+                    if (weekly) showWeekly(report, performance.now()-started);
+                    else {
+                        if (!stop.disabled) status.textContent = report.queued ? 'Waiting for load workers…' :
+                            modes[kind][0]+' · '+count(report.sent)+' / '+count(size);
+                        get('.elapsed').textContent = 'Active server '+clockText(report.ms)+' · Server loop '+clockText(report.elapsed_ms)
+                            +' · Browser elapsed '+clockText(performance.now()-started);
+                    }
+                    if (report.state === 'failed') throw new Error(report.error || 'The server stopped the run. Check the demo logs.');
                     if (report.state !== 'running') break;
                     await new Promise(resolve => setTimeout(resolve, 350));
                 }
+                if (weekly) return;
                 const {state, sent, totals, latencies:samples, sample:slowest} = report;
                 const done = state === 'complete';
                 if ((done ? sent !== size : state !== 'stopped') || !Array.isArray(samples) || samples.length !== sent || (sent && !totals))
@@ -111,16 +223,17 @@ const openLiveLoad = (() => {
                     ${slowest ? `<div class="trace"><details class="execution"><summary>Slowest request · ${slowest.ms.toFixed(2)} ms</summary>${renderTrace.operation(slowest)}</details></div>` : ''}`;
             } catch (e) {
                 status.textContent = 'Run interrupted · unverified';
-                get('.warn').textContent = e.message;
+                warning.textContent = e.message;
             } finally {
                 stop.hidden = true;
                 dialog.removeEventListener('close', cancel);
                 if (session) {
                     await cancellation;
                     try { await rpc('stop', {}, session); }
-                    catch { get('.warn').textContent += ' Session cleanup could not be confirmed.'; }
+                    catch { warning.textContent += ' Session cleanup could not be confirmed.'; }
                 }
                 choices.disabled = false;
+                back.hidden = !weekly;
             }
         }
     };

@@ -10,4 +10,4 @@ cleanup() {
 }
 trap cleanup EXIT
 stack up -d --build --wait --wait-timeout 180
-stack exec -T demo php scripts/demo-smoke.php
+stack exec -T -e WEEKLY_FULL="${WEEKLY_FULL:-0}" demo php scripts/demo-smoke.php

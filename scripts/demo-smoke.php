@@ -27,12 +27,74 @@ function callDemo(string $path, string $id = '', ?array $input = null, int $stat
 
 function checkWorkers(int $expected): void
 {
-    foreach ([8081, 8082, 8083, 8084] as $index => $port) {
+    foreach (range(8081, 8088) as $index => $port) {
         $socket = @fsockopen('127.0.0.1', $port, $errno, $error, 1);
         check(($socket !== false) === ($index < $expected), "expected $expected workers, check port $port");
         if ($socket !== false) {
             fclose($socket);
         }
+    }
+}
+
+function weeklyLoad(bool $full = false): void
+{
+    $admin = new PDO('pgsql:host=weekly-db;dbname=postgres', 'presenter', getenv('DB_PASSWORD'));
+    $id = callDemo('/start', input: ['mode' => 'weekly'])['session'];
+    try {
+        // Cancel before the large fixture is populated. Only the opt-in run loads all six million orders.
+        $deadline = hrtime(true) + 60_000_000_000;
+        do {
+            check(hrtime(true) < $deadline, 'weekly fixture did not start seeding');
+            usleep(25_000);
+            $run = callDemo('/progress', $id, []);
+            check($run['state'] === 'running' && in_array($run['phase'], ['queued', 'preparing', 'seeding'], true),
+                'unexpected weekly phase '.$run['phase']);
+        } while ($run['phase'] !== 'seeding');
+        if (! $full) {
+            check(callDemo('/cancel', $id, [])['ok'] === true, 'weekly cancellation accepted');
+        }
+        callDemo('/play', $id, ['do' => 'books'], 400);
+        callDemo('/load', $id, [], 400);
+
+        $deadline = hrtime(true) + ($full ? 900 : 60) * 1_000_000_000;
+        do {
+            check(hrtime(true) < $deadline, 'weekly run timed out during '.$run['phase']);
+            usleep($full ? 500_000 : 100_000);
+            $run = callDemo('/progress', $id, []);
+        } while ($run['state'] === 'running');
+
+        // Inspect the maintenance database before /stop can clean up the session.
+        $exists = $admin->prepare('SELECT EXISTS (SELECT FROM pg_database WHERE datname = ?)');
+        $exists->execute(['weekly_'.$id]);
+        check(! $exists->fetchColumn(), 'weekly database released before terminal result');
+        checkWorkers(2);
+        check($run['total'] === 10000, 'weekly payment target');
+        if ($full) {
+            check($run['state'] === 'complete' && $run['verified'] && $run['overlap']
+                && $run['sent'] === 10000 && $run['paid'] === 150000, 'verified concurrent weekly run');
+            $totals = $run['totals'];
+            check($totals['receipts'] === 10000 && $totals['entries'] === 10000
+                && $totals['invoices'] === 150000 && $totals['orders'] === 6000000
+                && $totals['balance'] === '2400000.00' && $totals['collected'] === '600000.00', 'weekly totals');
+            $times = $run['latencies'];
+            sort($times, SORT_NUMERIC);
+            check(count($times) === 10000 && $times[0] > 0 && $run['sample']['ms'] === $times[9999]
+                && $run['latency'] === ['p50' => $times[4999], 'p95' => $times[9499], 'p99' => $times[9899]],
+                'weekly latency percentiles and slowest request');
+            foreach ([$run['examples']['charge'], $run['examples']['top-up'], $run['sample']] as $op) {
+                $reply = json_decode($op['body'], true, flags: JSON_THROW_ON_ERROR);
+                $events = array_column($op['events'], 'label');
+                check($op['status'] === 200 && $op['posting']['after'] === $reply['balance']
+                    && $op['posting']['key'] === 'weekly-'.$reply['client_id']
+                    && in_array('BEGIN', $events, true) && in_array('COMMIT', $events, true),
+                    'weekly request, committed wallet entry and receipt');
+            }
+        } else {
+            check($run['state'] === 'stopped' && $run['sent'] === 0 && ($run['verified'] ?? false) === false,
+                'cancelled weekly run stopped before payments');
+        }
+    } finally {
+        callDemo('/stop', $id, []);
     }
 }
 
@@ -208,6 +270,10 @@ foreach (['mixed' => '10000.00', 'repeat' => '10000.50', 'wallet' => '9999.00'] 
 }
 serverLoad('mixed', '10000.00', cancel: true);
 failedLoadReleasesWorkers();
+weeklyLoad();
+if (getenv('WEEKLY_FULL') === '1') {
+    weeklyLoad(full: true);
+}
 callDemo('/load', $a, [], 400);
 callDemo('/progress', $a, [], 400);
 callDemo('/cancel', $a, [], 400);

@@ -20,13 +20,24 @@ if (! preg_match('/\A[0-9a-f]{32}\z/', $id) || ! preg_match('/\A[0-9a-f]{32}\z/'
     exit;
 }
 
-$app = require 'bootstrap/app.php';
+$weekly = getenv('DB_HOST') === 'weekly-db';
+$app = require 'bootstrap/http.php';
 $kernel = $app->make(Kernel::class);
 $kernel->bootstrap();
-config(['database.connections.pgsql.database' => 'demo_'.$id]);
+if ($weekly) {
+    // A cached HTTP worker belongs to one fixed database for its entire life.
+    if (config('database.connections.pgsql.database') !== 'weekly_'.$id ||
+        config('database.connections.pgsql.host') !== 'weekly-db' ||
+        ! $app->configurationIsCached() || ! $app->bound('db.connector.pgsql')) {
+        http_response_code(409);
+        exit;
+    }
+} else {
+    config(['database.connections.pgsql.database' => 'demo_'.$id]);
+}
 $log = new Trace();
 // Same fault boundary as RequestReplayTest. Only this private worker sees the switch.
-if (isset($_SERVER['HTTP_X_DEMO_LOSE_ACK'])) {
+if (! $weekly && isset($_SERVER['HTTP_X_DEMO_LOSE_ACK'])) {
     Event::listen(TransactionCommitting::class, function ($event) use ($log) {
         $event->connection->getPdo()->commit();
         $log->record('COMMIT confirmed by PDO · injected acknowledgement loss before Laravel sees success');

@@ -64,14 +64,21 @@ try {
             answer(['error' => 'End an open session or wait for idle sessions to expire.'], 429);
         }
         $id = bin2hex(random_bytes(16));
-        $admin->exec("CREATE DATABASE demo_$id TEMPLATE fixtures");
-        $admin->exec("INSERT INTO sessions(id) VALUES ('$id')");
         $mode = $action['mode'] ?? '';
-        if (in_array($mode, ['load', 'server-load'], true)) {
+        if ($mode !== 'weekly') {
+            $admin->exec("CREATE DATABASE demo_$id TEMPLATE fixtures");
+        }
+        $admin->exec("INSERT INTO sessions(id) VALUES ('$id')");
+        if (in_array($mode, ['load', 'server-load', 'weekly'], true)) {
             try {
-                LoadTest::start($id, $action['kind'], $action['count']);
-                if ($mode === 'server-load') {
-                    LoadTest::launch($admin, $id, $action['count']);
+                if ($mode === 'weekly') {
+                    // Fixed fixture and command. The browser never supplies a database or workload size.
+                    LoadTest::launch($admin, $id, 10000, weekly: true);
+                } else {
+                    LoadTest::start($id, $action['kind'], $action['count']);
+                    if ($mode === 'server-load') {
+                        LoadTest::launch($admin, $id, $action['count']);
+                    }
                 }
             } catch (Throwable $e) {
                 $admin->exec("DROP DATABASE IF EXISTS demo_$id WITH (FORCE)");

@@ -29,6 +29,7 @@ final class Trace
             $sql = trim($query->sql);
             $label = match (true) {
                 str_contains($sql, 'WITH locked AS MATERIALIZED') => 'Settle the oldest affordable invoices',
+                str_contains($sql, 'SELECT EXISTS (SELECT FROM invoices') => 'Check for open invoices after credit',
                 str_contains($sql, 'UPDATE invoices SET paid_at') => 'Mark settled invoices paid',
                 str_contains($sql, 'SET LOCAL lock_timeout') => 'Limit lock and statement waits',
                 str_contains($sql, 'FOR NO KEY UPDATE') => 'Lock wallets in client order',

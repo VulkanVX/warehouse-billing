@@ -7,13 +7,14 @@ use Illuminate\Support\Facades\DB;
 final class Payments
 {
     /** Send real HTTP to a fixed, private destination. No redirects or arbitrary headers. */
-    private static function request(string $database, array $a, int $worker): array
+    public static function request(string $database, array $a, int $worker): array
     {
         $path = $a['path'];
         $method = $a['method'];
         $media = $a['media'] ?? 'application/json';
         $key = $a['key'] ?? '';
-        if (! preg_match('@\A/clients/[0-9]+(?:/(?:charge|top-up))?(?:\?[\x21-\x7e]+)?\z@', $path)
+        if ($worker < 0 || $worker > 7 || ! preg_match('/\A[0-9a-f]{32}\z/', $database)
+            || ! preg_match('@\A/clients/[0-9]+(?:/(?:charge|top-up))?(?:\?[\x21-\x7e]+)?\z@', $path)
             || ! in_array($method, ['POST', 'GET'], true)
             || preg_match('/[\x00-\x1f\x7f]/', $key.$media) || strlen($key.$media) > 512) {
             throw new InvalidArgumentException();
@@ -33,7 +34,7 @@ final class Payments
         $handle = curl_init('http://127.0.0.1:'.(8081 + $worker).$path);
         curl_setopt_array($handle, [
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 12,
+            CURLOPT_TIMEOUT => $worker >= 4 ? 30 : 12,
             CURLOPT_HTTPHEADER => [...$headers, 'X-Demo-DB: '.$database, 'X-Demo-Trace: '.$token],
         ]);
         if ($method === 'POST') {
@@ -42,6 +43,25 @@ final class Payments
         }
 
         return [$handle, $text, '/tmp/'.$token];
+    }
+
+    public static function readTrace(CurlHandle $handle, string $request, string $file): array
+    {
+        if (! preg_match('@\A/tmp/[0-9a-f]{32}\z@', $file) || ! is_file($file)) {
+            throw new RuntimeException('No reply from the private worker.');
+        }
+        $raw = file_get_contents($file);
+        unlink($file);
+        $op = json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
+        $body = curl_multi_getcontent($handle);
+        if (curl_errno($handle) !== 0 || ! is_string($body)
+            || curl_getinfo($handle, CURLINFO_HTTP_CODE) !== $op['status']) {
+            throw new RuntimeException('Incomplete HTTP transfer from the private worker.');
+        }
+        $op['worker'] = curl_getinfo($handle, CURLINFO_PRIMARY_PORT) - 8080;
+        $op['kernel_ms'] = $op['ms'];
+
+        return array_replace($op, compact('body', 'request'), ['ms' => curl_getinfo($handle, CURLINFO_TOTAL_TIME) * 1000]);
     }
 
     public static function send(string $database, array $a, array &$trace, bool $gate): array
@@ -93,23 +113,12 @@ final class Payments
 
         $replies = [];
         foreach ($handles as [$handle, $request, $file]) {
-            $http = curl_getinfo($handle, CURLINFO_HTTP_CODE);
-            $body = curl_multi_getcontent($handle);
-            if (! is_file($file)) {
-                throw new RuntimeException('No reply from the private worker.');
-            }
-            $op = json_decode(file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
-            unlink($file);
-            if (curl_errno($handle) !== 0 || ! is_string($body) || $http !== $op['status']) {
-                throw new RuntimeException('Incomplete HTTP transfer from the private worker.');
-            }
-            $op['worker'] = curl_getinfo($handle, CURLINFO_PRIMARY_PORT) - 8080;
+            $op = self::readTrace($handle, $request, $file);
             if ($holdClient !== null) {
                 array_unshift($op['events'], ['label' => "$waiting PostgreSQL sessions waiting at release"]);
             }
-            $op['kernel_ms'] = $op['ms'];
-            $trace[] = array_replace($op, compact('body', 'request'), ['ms' => curl_getinfo($handle, CURLINFO_TOTAL_TIME) * 1000]);
-            $replies[] = ['http' => $http, 'body' => json_decode($body, true, flags: JSON_THROW_ON_ERROR)];
+            $trace[] = $op;
+            $replies[] = ['http' => $op['status'], 'body' => json_decode($op['body'], true, flags: JSON_THROW_ON_ERROR)];
         }
 
         return count($requests) > 1 ? ['replies' => $replies] : $replies[0];

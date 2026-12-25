@@ -26,7 +26,7 @@ Back and Next inspect stored snapshots. A new action runs against the latest sta
 - Payments use HTTP inside the demo container, through Laravel's HTTP kernel and the existing routes. Billing and reconciliation use Laravel's Artisan dispatcher. Orders, test customers and deliberate balance edits are database fixtures. They are outside the billing API.
 - Each completed action reads the session's PostgreSQL tables again. The action time covers execution on the demo server before that readback. Individual HTTP times include the internal round trip and lock waits. Query times come from Laravel's successful query events. They exclude failed statements and do not have to add up to elapsed time. The trace is diagnostic and adds overhead. Use [the benchmark](benchmark.md) for performance measurements.
 - The scheduler clock is a controlled Vilnius time. A jump asks the real weekly command once at its destination. PostgreSQL still timestamps records using its own clock. Service off pauses dispatch. Database off directs new application connections to a missing database. Lock recreates a real row lock during each action. Lose next reply hides a returned response from the simulated caller. The separate post-commit example injects an error at the application boundary. Neither reproduces packet loss on a network.
-- The playground normally uses two private payment workers. **High load** runs 100, 1,000 or 10,000 real HTTP requests using four. Larger synthetic examples remain available under **Offline tours → Simulation → High load**.
+- The playground normally uses two private payment workers. **High load** has a fixed weekly workload and three shorter payment scenarios. Each uses four concurrent HTTP streams. The **Offline tours → Simulation → High load** examples run in the browser.
 
 ## What the milliseconds mean
 
@@ -40,7 +40,20 @@ Back and Next inspect stored snapshots. A new action runs against the latest sta
 
 These intervals overlap. A cold first request may take longer. The interactive two-charge test deliberately adds lock contention. A 503 alone does not establish whether money moved. Compare the receipt and journal before replaying.
 
-## High load and optimization decisions
+## Weekly billing with 10,000 payments
+
+Choose **High load → Weekly billing · 10,000 payments**. The first button starts the entire workload. It ignores the size controls for the shorter scenarios. Allow several minutes and several GiB of free space in Docker's Linux storage. There is no separate benchmark install. The demo image adds a PostgreSQL client for the shared SQL scripts.
+
+1. **Loading orders.** A separate PostgreSQL 17 instance uses a named Docker volume. The runner creates a private database, checks durability settings, migrates it, removes the fresh installation's completed-week marker and loads the [benchmark fixture](../scripts/weekly-seed.sql). The counter reads committed order IDs in this consecutively numbered database. The last chunk is followed by statistics and a checkpoint.
+2. **Billing and payments.** The runner executes `php artisan invoices:generate --if-due --json` using real time. Once the weekly lock is held and the first invoices are paid, four private workers process 5,000 keyed one-cent charges and 5,000 keyed one-cent top-ups. The browser reads progress. Closing the dialog requests cancellation. A stopped run never earns a verification mark.
+3. **Backend request breakdown.** Expand a top-up or charge while the counters advance. Each example comes from an actual payment after that stream's first request. The wallet line uses its committed ledger entry, so it remains correct if an invoice is paid later. Expand individual SQL statements. The slowest request includes cold starts. Once billing finishes, expand **Weekly command** for the returned JSON.
+4. **Reconciling records.** The last response must arrive while the weekly command still holds its advisory lock. The runner checks every body against the saved receipt, executes [per-wallet, invoice, ledger and checkpoint assertions](../scripts/weekly-verify.sql), reconciles and repeats the due check. It requires the second command to do no work. Expect 150,000 paid invoices, €600,000.00 collected, 10,000 payment entries in addition to openings and settlements, and €2,400,000.00 left across wallets.
+
+The four weekly workers start on demand and share [the HTTP bootstrap](../bootstrap/http.php), Laravel routes, payment logic and [connection reset](../app/Http/HttpPostgresConnector.php) with the regular service. They use a private configuration cache for that run only. The two ordinary workers remain available for other tabs. They can switch between playground databases and do not retain connections. The two kinds of load share a queue, so at most one large job runs at once.
+
+The weekly panel times individual private HTTP requests, the payment window and the weekly command separately. Percentiles use nearest rank. Server elapsed starts when the job acquires its slot and includes preparation and cleanup. The browser clock includes queueing and polling delays. The weekly command time includes process observation at roughly 300 ms intervals. These intervals overlap. Tracing, private ports and the PHP load driver affect latency. Use the [standalone benchmark](weekly-benchmark.md) for before-and-after comparisons through Docker's published API port and for the database restart test.
+
+## Short payment scenarios
 
 Select a count, then click a scenario. Each run creates a separate database with 100 wallets of €100 each. **Mixed payments** balances one-cent top-ups and charges. **Duplicate requests** sends each top-up twice concurrently with the same key. **One busy wallet** concentrates all one-cent charges on a single wallet. At 10,000 requests this spends the wallet's exact €100. The limit is four concurrent requests in all three scenarios. Each payment still has its own transaction.
 
@@ -50,7 +63,7 @@ The two standing workers are enough to demonstrate concurrent charges. Keeping e
 
 The choice follows a three-round experiment on a shared 32-logical-CPU Linux host with the same 10,000 mixed requests per round. Two active workers took a median 43.52 s, four took 28.11 s and eight took 19.98 s. Corresponding pooled p99 latencies were 12.93, 15.99 and 79.17 ms. Four improved throughput with a smaller tail latency increase. The eight-worker test had a 253 ms outlier. More concurrency can also increase database connections and contention. Treat the results as host-specific. See the [experiment procedure](#reproducing-the-demo-measurements).
 
-Only one server-driven load owns the two extra ports at a time. Other runs wait using a PostgreSQL advisory lock in the demo maintenance database. Cancelling a waiting run posts no payments. Ordinary sessions remain usable and share the first two workers. Results show per-worker request counts from the actual destination ports. A 10,000-request run should show 2,500 for each. The older browser-driven batch endpoint retains the two-worker behavior for older clients.
+Other runs wait using a PostgreSQL advisory lock in the demo maintenance database. Cancelling a waiting run posts no payments. Ordinary sessions remain usable and share the first two workers. The short scenarios show per-worker request counts from the actual destination ports. A 10,000-request run should show 2,500 for each. The older browser-driven batch endpoint retains the two-worker behavior for older clients.
 
 ### Dispatch and verification
 
@@ -72,8 +85,8 @@ Only one server-driven load owns the two extra ports at a time. Other runs wait 
 
 ## Isolation and cleanup
 
-Only the controller port is mapped, on IPv4 loopback. The PHP API listens on loopback **inside** that container. PostgreSQL has no published port. The demo has its own Compose project and temporary database storage. It never uses the regular service's volumes. No Docker socket or production connection settings are needed.
+Only the controller port is mapped, on IPv4 loopback. The PHP API listens on loopback **inside** that container. Neither PostgreSQL instance has a published port. The demo has its own Compose project. It never uses the regular service's volumes. No Docker socket or production connection settings are needed.
 
 Each tab receives a random in-memory session identifier and a separate database cloned from a migrated template. The controller checks host, origin and JSON media type. Restart replaces this tab's database. The menu's End session drops it. Idle sessions expire after 30 minutes on the next action. Up to 12 tabs may be active. A browser close attempts cleanup, which can be missed if the browser exits abruptly.
 
-Run `docker compose -f compose.demo.yaml down` to remove the demo stack and discard all sessions. Stopping the temporary database also clears its contents. Keep the demo on a trusted local machine with fictitious data. It has no user authentication and intentionally permits fault injection. A public deployment would need separate access controls, resource limits and a hosting budget. No hosted service is provisioned.
+The playground and short scenarios use temporary storage. The weekly database is dropped on completion, failure or cancellation. If the demo container is killed, the next weekly run removes abandoned weekly fixtures. The dedicated volume can retain PostgreSQL files and write-ahead logs until removed. Use `docker compose -f compose.demo.yaml down -v` to stop this demo and remove its volume. Keep the demo on a trusted local machine with fictitious data. It has no user authentication and intentionally permits fault injection. A public deployment would need separate access controls, resource limits and a hosting budget. No hosted service is provisioned.

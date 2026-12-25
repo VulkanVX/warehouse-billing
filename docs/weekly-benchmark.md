@@ -2,6 +2,8 @@
 
 This test drives the normal Laravel API through its published loopback port and runs the same `invoices:generate --if-due --json` command as the scheduler. It uses a persistent PostgreSQL 17 volume, independent of the HTML demo and its sandbox.
 
+To see this workload in a browser, start the [live weekly demonstration](demo.md#weekly-billing-with-10000-payments). It adds traces, uses private HTTP workers and runs in an isolated demo stack. Use the independent procedure below for comparable latency measurements and the database restart test.
+
 ## Run locally
 
 Use Python 3.9+ with Docker Compose v2 and Linux containers. No Python packages are needed. From the extracted source directory, run the following command with a **new output directory** outside the build context.

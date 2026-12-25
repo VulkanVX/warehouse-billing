@@ -8,11 +8,14 @@ use Illuminate\Support\Facades\DB;
 /** Runs only on a separate clone. The browser never holds the full payment history. */
 final class LoadTest
 {
-    public static function launch(PDO $admin, string $id, int $total): void
+    public static function launch(PDO $admin, string $id, int $total, bool $weekly = false): void
     {
         // Existing tabs expect "running" until a terminal result. New tabs can also show the wait.
         $progress = ['state' => 'running', 'queued' => true, 'sent' => 0, 'total' => $total,
             'ms' => 0, 'elapsed_ms' => 0, 'totals' => null];
+        if ($weekly) {
+            $progress += ['phase' => 'queued', 'verified' => false];
+        }
         $admin->prepare('INSERT INTO load_runs (id, progress) VALUES (?, ?)')
             ->execute([$id, json_encode($progress, JSON_THROW_ON_ERROR)]);
 

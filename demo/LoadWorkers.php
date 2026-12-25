@@ -11,6 +11,7 @@ final class LoadWorkers
 
     public static function run(PDO $admin, string $id): void
     {
+        $weekly = (LoadTest::progress($admin, $id)['phase'] ?? null) === 'queued';
         // All tabs share one demo container. The lock belongs to this runner's
         // connection to the sandbox maintenance database, never to a wallet.
         $heartbeat = $admin->prepare('UPDATE load_runs SET updated_at = now() WHERE id = ? RETURNING cancelled');
@@ -25,16 +26,25 @@ final class LoadWorkers
                     'state' => 'stopped', 'queued' => false, 'latencies' => [], 'sample' => null,
                     'worker_counts' => array_fill(0, self::COUNT, 0),
                 ]);
+                if ($weekly) {
+                    $report['phase'] = 'stopped';
+                }
                 break;
             }
             if ($admin->query('SELECT pg_try_advisory_lock(8083, 8084)')->fetchColumn()) {
-                $report = self::withExtraWorkers($admin, $id);
+                if ($weekly) {
+                    require 'demo/WeeklyPayments.php';
+                    require 'demo/WeeklyDemo.php';
+                    $report = (new WeeklyDemo($admin, $id))->run();
+                } else {
+                    $report = self::withWorkers([8083, 8084], [], fn () => LoadTest::run($admin, $id));
+                }
                 break;
             }
             usleep(250_000);
         }
 
-        // Publish the terminal state only after both temporary listeners exit.
+        // Publish the terminal state only after all temporary listeners exit.
         if ($report) {
             $admin->prepare('UPDATE load_runs SET progress = ?, updated_at = now() WHERE id = ?')
                 ->execute([json_encode($report, JSON_THROW_ON_ERROR), $id]);
@@ -42,14 +52,17 @@ final class LoadWorkers
         // The CLI script now exits and PostgreSQL releases the session lock.
     }
 
-    private static function withExtraWorkers(PDO $admin, string $id): array
+    public static function withWorkers(array $ports, array $environment, callable $work): array
     {
         $children = [];
+        $options = isset($environment['BILLING_REUSE_DB'])
+            ? ['-d', 'opcache.enable_cli=1', '-d', 'opcache.validate_timestamps=0'] : [];
         try {
-            foreach ([8083, 8084] as $port) {
+            foreach ($ports as $port) {
                 // Linux also sends TERM if the parent is killed before finally runs.
                 $worker = new Process(['setpriv', '--pdeathsig=TERM', PHP_BINARY,
-                    '-d', 'display_errors=0', '-S', "127.0.0.1:$port", 'demo/api.php']);
+                    ...$options,
+                    '-d', 'display_errors=0', '-S', "127.0.0.1:$port", 'demo/api.php'], null, $environment);
                 $worker->disableOutput()->setTimeout(null)->start();
                 $children[$port] = $worker;
             }
@@ -65,7 +78,7 @@ final class LoadWorkers
                 fclose($socket);
             }
 
-            return LoadTest::run($admin, $id);
+            return $work();
         } finally {
             foreach ($children as $worker) {
                 $worker->stop(1);
