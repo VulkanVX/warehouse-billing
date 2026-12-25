@@ -29,8 +29,25 @@ Run the demo checks alone with `sh scripts/demo-smoke.sh`. To include the entire
 
 Check for exit status zero. Run [payment benchmarks](benchmark.md) and [the larger weekly workload](weekly-benchmark.md) separately, without competing CI work.
 
+### Extended verification
+
+Run `WEEKLY_FULL=1 sh scripts/ci.sh` to include the full weekly scenario in local CI. Allow several minutes and several GiB of free disk space. The regular CI path checks early cancellation and cleanup.
+
+To measure the regular API separately, run `python3 scripts/weekly-benchmark.py ../weekly-results` from the project root with a new output directory. It sends 10,000 keyed HTTP payments during a due weekly command, restarts PostgreSQL and checks replay. [Reproduction steps and measurements](weekly-benchmark.md)
+
+### Individual service checks
+
+On a [running regular service](../README.md#start-the-service), run the commands below one at a time. Both test suites reset `warehouse_test`. The final command reads the application database without changing it.
+
+```sh
+docker compose exec app php artisan test
+docker compose exec app php vendor/bin/phpunit tests/Scale
+docker compose exec app php artisan billing:reconcile
+```
+
 ## What the tests cover
 
+- **Decision guide.** The demo smoke check compares live and offline guide data, verifies the decision fields and related links, checks that each recorded tour step has one explanation and compares the stated wallet limits with the billing constants.
 - **One bad client never stops the rest.** 12 of 600 clients fail with each of eight database errors: overflow, duplicate, deadlock, lock, timeout, unreadable block, trigger rejection and corrupted row. The other 588 are billed, and the 12 are billed once the fault is gone.
 - **Locked records.** With 20 orders locked by another session, 981 of 1,001 clients are billed and the 20 follow later. An order insert that hasn't committed delays neither top-ups, charges nor billing.
 - **The weekly run.** A missed Monday is billed when the service returns. A finished week isn't repeated. Only failed clients are retried. Tests cover both daylight-saving transitions, missed weeks and a changed database connection before the checkpoint. A 501-client test interrupts billing after the first 100 settlements, posts a keyed credit and checks that recovery collects the remaining 401 once. A pending list of 205 clients commits in groups of 100, 100 and 5 while unrelated arrivals remain untouched.

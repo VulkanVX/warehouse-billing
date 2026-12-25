@@ -219,8 +219,47 @@ function serverLoad(string $kind, string $balance, bool $cancel = false): void
     callDemo('/progress', $id, [], 409);
 }
 
-check(str_contains(callDemo('/'), 'window.DB_LIVE=true'), 'live page');
-check(! str_contains(callDemo('/offline'), 'window.DB_LIVE=true'), 'offline page');
+function checkDecisionGuide(string $offline, string $live): void
+{
+    check(preg_match('/^const data=(\{.*?\});\r?$/ms', $offline, $matches) === 1,
+        'standalone tour and decision data');
+    check(str_contains($live, $matches[0]), 'shared live and offline guide');
+    $data = json_decode($matches[1], true, flags: JSON_THROW_ON_ERROR);
+    $byKey = $byStep = [];
+    foreach ($data['decisions']['groups'] as $group) {
+        foreach ($group['items'] as $item) {
+            $key = $item['key'];
+            check(! isset($byKey[$key]), "unique decision $key");
+            $byKey[$key] = $item;
+            foreach (['when', 'what', 'why', 'instead', 'trade'] as $field) {
+                check(trim($item[$field]) !== '', "$key has $field");
+            }
+            foreach ($item['steps'] as $step) {
+                check(! isset($byStep[$step]), "one decision for step $step");
+                $byStep[$step] = $key;
+            }
+        }
+    }
+    foreach ($byKey as $item) {
+        foreach ($item['related'] as $key) {
+            check(isset($byKey[$key]), "related decision $key");
+        }
+    }
+    foreach ([...$data['short'], ...$data['walk']] as $step) {
+        check(isset($byStep[$step['id']]), 'recorded step has a Why link');
+    }
+    require_once __DIR__.'/../vendor/autoload.php';
+    $weekly = App\Billing\WeeklyRun::WALLETS_PER_TRANSACTION;
+    $manual = App\Billing\CandidateClients::PAGE_SIZE;
+    check(str_contains($byKey['batch']['what'], "$weekly wallets")
+        && str_contains($byKey['batch']['what'], "$manual-wallet"), 'weekly and manual limits in the guide');
+}
+
+$live = callDemo('/');
+$offline = callDemo('/offline');
+check(str_contains($live, 'window.DB_LIVE=true'), 'live page');
+check(! str_contains($offline, 'window.DB_LIVE=true'), 'offline page');
+checkDecisionGuide($offline, $live);
 callDemo('/clients/1', status: 404);
 callDemo('/start', input: [], status: 403, from: 'https://example.invalid');
 callDemo('/play', input: [], status: 409);

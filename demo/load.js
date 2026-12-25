@@ -28,6 +28,7 @@ const openLiveLoad = (() => {
         #live-load .weekly-note{margin:8px 0 15px;color:var(--dim);font-size:13px}
         #live-load .quick{border-top:1px solid var(--line);padding-top:12px}
         #live-load.weekly .run{margin:0;padding:0;border:0}
+        #live-load.weekly > .why-links{display:none}
         #live-load.weekly .elapsed{font-size:13px;color:var(--ink)}
         #live-load .counters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;font-size:13px}
         #live-load .counters progress{display:block;accent-color:var(--teal)}
@@ -58,6 +59,7 @@ const openLiveLoad = (() => {
             <p class="label">The payment window runs inside the weekly command. Server elapsed includes setup and verification. Browser elapsed includes the latest progress check.</p>
             <p class="wallet-info label" hidden></p>
             <p class="coverage"></p>
+            ${whyLinks({batch:'Why 100 wallets?',query:'Why a lock wait?',browser:'Compare the timings',stop:'Why stop early?'})}
             <h3 class="inspect-title" hidden>Backend request breakdown</h3>
             <div class="trace"></div>
             <div class="reconciliation"></div>`;
@@ -135,6 +137,7 @@ const openLiveLoad = (() => {
                 ${Object.entries(modes).map(([kind,[title,text]]) => `<button class="pick" data-kind="${kind}">
                     ${chip(['load'])}<span><b>${title}</b><small>${text}</small></span></button>`).join('')}
             </fieldset>
+            ${whyLinks({weeklyload:'Why 10,000 payments?',workers:'Why four workers?',dispatch:'Why run on the server?',timing:'What counts as latency?'})}
             <div class="run" hidden>
                 <div class="line"><b role="status"></b><button class="stop">Stop after batch</button></div>
                 <progress aria-label="Requests completed"></progress>

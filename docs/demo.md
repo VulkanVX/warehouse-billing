@@ -6,6 +6,16 @@ In the extracted repository, with Docker running in Linux container mode, run `d
 
 If port 8090 is busy, set `$env:DEMO_PORT=8091` in PowerShell or `export DEMO_PORT=8091` in a POSIX shell before starting. Use that port in the URL. For startup issues, run `docker compose -f compose.demo.yaml logs --tail 60`.
 
+## Offline walkthrough
+
+Open [demo/index.html](../demo/index.html) from the extracted project or choose **Offline tours** in the [live demo](http://127.0.0.1:8090/). **Short tour** and **Full tour** replay 12 and 61 recorded steps. **Simulation** runs a local JavaScript model. Choose **Decisions** in the header to explore the rules or read the [decision guide](decisions.md). The [original v1.0 HTML](https://github.com/VulkanVX/warehouse-billing/releases/download/v1.0/warehouse-billing-demo.html) is also available separately.
+
+## Decisions and Why
+
+The [decision guide](http://127.0.0.1:8090/#decisions) works in the live demo and directly in `demo/index.html`. Use **Decisions** to browse the seven topics, search across explanations and alternatives, or jump to **100-wallet limit**, **Lock waits**, **Lost reply** or **10,000 payments**. Recorded evidence describes earlier controlled tests or shared-host trials. Current measurements appear in the live inspector and load results.
+
+**Why** opens the decision for the current tour step, situation or playground action. Choose a related explanation, or use the topic menu to return to all decisions. In the offline file a step link opens the relevant point in the full tour. Inside **Inspect backend** and **High load**, the explanation opens above the current view. Escape closes the explanation and leaves the underlying trace or active job open.
+
 ## Five-minute review
 
 | What to try | What to check in Inspect backend |
@@ -89,6 +99,6 @@ Other runs wait using a PostgreSQL advisory lock in the demo maintenance databas
 
 Only the controller port is mapped, on IPv4 loopback. The PHP API listens on loopback **inside** that container. Neither PostgreSQL instance has a published port. The demo has its own Compose project. It never uses the regular service's volumes. No Docker socket or production connection settings are needed.
 
-Each tab receives a random in-memory session identifier and a separate database cloned from a migrated template. The controller checks host, origin and JSON media type. Restart replaces this tab's database. The menu's End session drops it. Idle sessions expire after 30 minutes on the next action. Up to 12 tabs may be active. A browser close attempts cleanup, which can be missed if the browser exits abruptly.
+Each playground tab receives a random in-memory session identifier and a separate database cloned from a migrated template. The controller checks host, origin and JSON media type. **Restart** replaces this tab's database. **End session** drops it. The limit is **12 active sessions**, including queued and running load tests. A tab with an active load uses two slots. Idle sessions expire after 30 minutes on the next action. Closing a tab requests cleanup, which can be missed if the browser exits abruptly.
 
 The playground and short scenarios use temporary storage. The weekly database is dropped on completion, failure or cancellation. If the demo container is killed, the next weekly run removes abandoned weekly fixtures. The dedicated volume can retain PostgreSQL files and write-ahead logs until removed. Use `docker compose -f compose.demo.yaml down -v` to stop this demo and remove its volume. Keep the demo on a trusted local machine with fictitious data. It has no user authentication and intentionally permits fault injection. A public deployment would need separate access controls, resource limits and a hosting budget. No hosted service is provisioned.

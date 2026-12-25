@@ -156,6 +156,7 @@ const renderTrace = (() => {
             modal(history+'Backend · '+summary, `<div class="trace">
                 <h3>${esc(label)}</h3>
                 <small>Server action ${timing(s.ms)} · Browser round trip ${timing(s.browserMs)} including snapshot</small>
+                ${whyLinks({[s.why || 'session']:'Why this result?',timing:'Why do times differ?',inspect:'How is this recorded?'})}
                 <p class="lead">${esc(s.note ?? '')}</p>
                 <h3>PostgreSQL · ${summary}</h3>${diff}
                 <details class="execution" open>
