@@ -41,7 +41,9 @@ Click **Live demo** to check this computer's port 8090. If Docker is still start
 
 With time left after completing the assignment, I profiled a payment from HTTP request to database commit. I built the **Theoretical Performance Engine** to see how much faster the same billing rules could run with long-lived Laravel workers and a scheduler that gives payments priority.
 
-Open **[What is TPE?](http://127.0.0.1:8090/#tpe)** in the demo header for charts and the decisions behind each change. In three paired trials with the same resident API, the weekly command took a median **23.35 s** with adaptive scheduling versus **59.73 s** with the original scheduler. PostgreSQL used about **5% more CPU time** per run. [Workload and trade-offs](docs/weekly-tpe.md) · [Integration and rollback](docs/resident.md)
+Open **[What is TPE?](http://127.0.0.1:8090/#tpe)** for charts and decisions. [Load tests](http://127.0.0.1:8090/#mixed) shows all eight pairs from one session. For 10,000 mixed payments the median server loop took **21.05 s on Traditional** and **2.88 s on TPE**. Both used memory-backed PostgreSQL with weekly billing off. [Results and reproduction](docs/matched-mixed.md)
+
+In a separate disk-backed test with the same resident API, the adaptive scheduler cut median weekly billing time from **59.73 s to 23.35 s** at the cost of about **5% more PostgreSQL CPU time**. [Weekly trade-offs](docs/weekly-tpe.md) · [Integration and rollback](docs/resident.md)
 
 ## Decisions
 

@@ -61,6 +61,37 @@ def traditional_trials():
     return output
 
 
+def matched_mixed():
+    """Keep the live and offline guide tied to one complete, verified session."""
+    header, *rows = [json.loads(line) for line in
+                     (study/'matched-mixed.jsonl').read_text(encoding='utf-8').splitlines()]
+    if (header['fixture'], header['requests'], header['warmup'], header['workers'],
+            header['pairs'], header['storage']) != ('mixed', 10000, 1000, 4, 8, 'tmpfs'):
+        raise ValueError('Unexpected mixed payment fixture')
+    if len(rows) != 16 or len({r['digest'] for r in rows}) != 1 or len(rows[0]['digest']) != 64:
+        raise ValueError('Missing trials or different financial results')
+    output = [[], []]
+    for i, r in enumerate(rows):
+        pair, position = divmod(i, 2)
+        side = 1-position if pair % 4 in (1, 2) else position
+        if (r['pair'], r['position'], r['stack']) != (pair+1, position+1, ('traditional','optimized')[side]):
+            raise ValueError('Unexpected run order')
+        if r['worker_counts'] != [2500]*4 or r['totals'] != dict(
+                receipts=10000, entries=10000, balance='10000.00', verified=True):
+            raise ValueError('Unverified workload')
+        if not (0 < r['active_s'] <= r['elapsed_s'] <= r['wall_s']
+                and 0 < r['p50_ms'] <= r['p95_ms'] <= r['p99_ms'] <= r['peak_ms']
+                and 1 <= r['peak_request'] <= header['requests']):
+            raise ValueError('Invalid timing')
+        prefix = 'tpe-' if side else ''
+        cpu = r['cpu_s'][prefix+'demo'] + r['cpu_s'][prefix+'sandbox']
+        output[side].append(dict(first=position==0, seconds=r['elapsed_s'], active=r['active_s'],
+                                 wall=r['wall_s'], rate=10000/r['elapsed_s'], cpu=cpu,
+                                 p50=r['p50_ms'], p95=r['p95_ms'], p99=r['p99_ms'],
+                                 peak=r['peak_ms'], peakRequest=r['peak_request']))
+    return output
+
+
 def results():
     core = load('core-results.json')
     weekly = load('weekly-results.json')
@@ -75,6 +106,7 @@ def results():
     data['idle'] = [row['medians'] for row in overhead if 'medians' in row]
     data['demo'] = demo_trials()
     data['impact'] = traditional_trials()
+    data['mixed'] = matched_mixed()
     for k in ('control','adaptive'):
         for field, value in weekly['medians'][k].items():
             if statistics.median(r[field] for r in weekly['runs'][k]) != value:

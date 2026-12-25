@@ -37,6 +37,11 @@ with sync_playwright() as pw:
             p.locator('#what-tpe').click()
             guide=p.locator('#tpe-guide')
             expect(guide).to_contain_text('Theoretical Performance Engine')
+            guide.get_by_role('button',name=re.compile('Compare all eight pairs')).click()
+            expect(guide.locator('#mixed-results')).to_contain_text('HTTP p99')
+            guide.locator('#mixed-pairs summary').click()
+            expect(guide.locator('#mixed-pairs tbody tr')).to_have_count(8)
+            shot('matched')
             for index in range(5):
                 tab=guide.locator('nav button').nth(index)
                 tab.click()

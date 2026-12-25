@@ -66,7 +66,7 @@ def call(port, side, action, session="", **body):
         conn.close()
 
 
-def run(port, side, count):
+def run(port, side, count, *, inspect_result=None):
     started = time.monotonic()
     session = call(port, side, "start", mode="server-load", kind="mixed", count=count)["session"]
     try:
@@ -89,6 +89,9 @@ def run(port, side, count):
         times = sorted(result["latencies"])
         assert len(times) == count and all(math.isfinite(x) and x > 0 for x in times)
         stats = {f"p{p}_ms": times[math.ceil(count*p/100)-1] for p in (50, 95, 99)}
+        if inspect_result is not None:
+            # Outside the timed window, while the verified warehouse still exists.
+            inspect_result(session, result)
         return dict(active_s=result["ms"]/1000, elapsed_s=result["elapsed_ms"]/1000,
                     wall_s=wall, **stats)
     finally:

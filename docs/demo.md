@@ -83,9 +83,11 @@ The same icons identify actions across all modes. When the timeline is wider tha
 
 ## What is TPE?
 
+Open [**Load tests**](http://127.0.0.1:8090/#mixed) for the [matched 10,000-payment comparison](matched-mixed.md). It uses the two live demo stacks in one deployment. Select **All eight pairs and run order** to inspect individual runs. To try the workload on your computer, use **High load → 10,000 → Mixed payments** on each stack in turn. Weekly billing uses a different fixture and timer.
+
 Use the **What is TPE?** button to the left of Restart in the standalone file or either live demo. The five sections cover the warehouse workload, the payment path, scheduled billing, load tests and TPE decisions. The guide reads embedded measurements offline. It leaves the current session intact. For a live measurement, close the guide and open **High load**.
 
-The charts use the stored [HTTP results](../TheoreticalPerformanceEngine/core-results.json), [layer controls](../TheoreticalPerformanceEngine/summary.json), [weekly trials](../TheoreticalPerformanceEngine/weekly-results.json), [regular API trials](../TheoreticalPerformanceEngine/demo-overhead.jsonl) and [demo comparison](../TheoreticalPerformanceEngine/demo-comparison.json). Run `python3 scripts/demo-metrics.py` to check the embedded data or pass `--write` to refresh it after updating the source reports.
+The charts use the stored [matched runs](../TheoreticalPerformanceEngine/matched-mixed.jsonl), [HTTP results](../TheoreticalPerformanceEngine/core-results.json), [layer controls](../TheoreticalPerformanceEngine/summary.json), [weekly trials](../TheoreticalPerformanceEngine/weekly-results.json), [regular API trials](../TheoreticalPerformanceEngine/demo-overhead.jsonl) and [idle cost study](../TheoreticalPerformanceEngine/demo-comparison.json). Run `python3 scripts/demo-metrics.py` to check the embedded data or pass `--write` to refresh it after updating the source reports.
 
 ## Decisions and Why
 
