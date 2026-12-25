@@ -4,6 +4,8 @@ Each week, the service invoices orders that have arrived and collects payment fr
 
 [Live demo](#live-demo) · [Offline demo](#offline-demo) · [Decisions](#decisions) · [API](#start-the-service) · [Tests](#tests) · [Performance](docs/weekly-benchmark.md) · [Integrations](docs/integrations.md)
 
+**[CI status](docs/verification.md#github-actions-and-independent-ci)** · An account-level restriction blocked GitHub Actions before checkout. All 181 tests passed locally with `sh scripts/ci.sh`.
+
 ## Live demo
 
 Extract the ZIP. Start Docker with Linux containers and Compose v2. Open PowerShell or a terminal **in the `warehouse-billing` folder containing `compose.demo.yaml`**. The first build downloads dependencies.
@@ -61,4 +63,4 @@ Use a POSIX shell or WSL with Docker integration. Each run creates and removes i
 | `sh scripts/ci.sh` | Builds, migrations, smoke tests, PHPUnit, scale, restart, replay and demo checks |
 | `WEEKLY_FULL=1 sh scripts/ci.sh` | All of the above plus the full weekly workload and reconciliation |
 
-Look for 178 standard tests, 3 scale tests and a final live demo success message. GitHub’s recorded run was blocked before checkout by an account billing restriction. [CI status](docs/verification.md) · [Weekly payment latency](docs/weekly-benchmark.md)
+Look for 178 standard tests, 3 scale tests and a final live demo success message. [Verification details](docs/verification.md) · [Weekly payment latency](docs/weekly-benchmark.md)
