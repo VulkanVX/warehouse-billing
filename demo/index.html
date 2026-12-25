@@ -28,6 +28,7 @@ header{background:#123543;color:#fff}
 .status{gap:7px;color:#bbd8db;font-size:12px;font-weight:500;white-space:nowrap;margin-right:10px}
 .status:before{content:'';border:1.5px solid #86ddc6;width:6px;height:6px;border-radius:50%}
 .status.live:before{background:#86ddc6}
+.status.problem:before{background:#ffbc85;border-color:#ffbc85}
 .bar button.icon{color:#d8e9eb}
 .icon{width:32px;height:32px;padding:0}
 .dock{position:relative}
@@ -281,6 +282,17 @@ td .glyph svg,td .tag>svg{width:min(14px,1.05em);height:min(14px,1.05em)}
 #events.picking li:not(.hit) .mark{opacity:.28}#events.picking .hit .mark{opacity:1;box-shadow:0 0 0 2px #e4a032}
 #events.picking [aria-current] .mark{outline-offset:2.5px}
 #events .mark{font:600 11px var(--mono)}
+body:not(.play) #events::after{display:none}
+body:not(.play) #events li+li{flex:1}
+body:not(.play) #events li+li::before{flex:1;min-width:9px}
+body:not(.play) #events li.done .mark{background:var(--teal);color:white}
+body:not(.play) #events li:not(.done) .mark{opacity:1}
+body:not(.play) #speed{display:none}
+#tour-progress{display:block;width:100%;height:5px;border:0;background:#dfe8eb;accent-color:var(--teal)}
+#tour-progress::-webkit-progress-bar{background:#dfe8eb}
+#tour-progress::-webkit-progress-value{background:var(--teal)}
+.play #tour-progress{display:none}
+@media(max-width:759px){#timeline:has(#picked:not([hidden])){flex-wrap:wrap;gap:0}#timeline:has(#picked:not([hidden])) #events{flex-basis:100%}#picked b{min-width:0}}
 #picked{display:flex;align-items:center;flex:none;max-width:100%;height:30px;margin-bottom:4px;padding:0 3px 0 6px;border:2px solid #e4a032;border-radius:16px;background:#fff;font-size:12px}#picked[hidden]{display:none}
 #picked b{margin:0 5px 0 6px;font-weight:600;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #picked button{height:24px;padding:0 6px;font-size:12px;border-radius:12px;color:#345a6a}#picked button:hover:enabled{background:#e8f4f1}#picked button:disabled{opacity:.35}
@@ -383,11 +395,40 @@ td select.tag:hover{background:#dfeceb}
 .form .buttons{margin-top:6px}.form .buttons button{height:34px;padding:0 16px;background:var(--teal);color:#fff}
 .form .buttons button:hover{background:#00624f}
 @media(max-width:560px){.form label{grid-template-columns:1fr}.form label small{grid-column:1}}
+/* Keep the mode switch in the same position while the offline activities wrap. */
+#decisions{font-size:12px;padding:6px 10px;color:#c5d9de}
+#offline-view{position:fixed;inset:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;border-radius:0;overflow:hidden}
+#offline-view iframe{display:block;width:100%;height:100%;border:0}
+html:has(#offline-view[open]){overflow:hidden;scrollbar-gutter:auto}
+@media(max-width:1180px){
+ .switch button,#decisions{padding-inline:8px}
+}
+@media(max-width:1100px){
+ :root:has(#tours:not([hidden])){--header:86px}
+ .bar{flex-wrap:wrap;row-gap:0}
+ #tours{order:1;flex-basis:100%;justify-content:center}
+}
+@media(max-width:759px){
+ .bar{column-gap:4px}
+ .switch button,#decisions{font-size:11px;padding-inline:5px}
+ #tours button{flex:1}
+ #live-demo[aria-pressed=true]:before{content:'';border-radius:50%;width:7px;height:7px;background:#bfced1}
+ .bar:has(.live) #live-demo:before{background:#86ddc6}
+ .bar:has(.problem) #live-demo:before{background:#ffbc85}
+ .status.problem{display:flex;position:absolute;top:100%;right:0;z-index:1;background:#123543;padding:3px 8px;border-radius:0 0 5px 5px}
+ header .bar{position:relative}
+}
+@media(max-width:570px){.brand{font-size:0;gap:0}}
+@media(max-width:374px){.brand{display:none}.switch button,#decisions{padding-inline:3px}.starts button{padding-inline:3px;gap:3px}.starts{gap:3px}}
+#check-demo{padding:8px 12px;color:#fff;background:var(--teal)}
+#availability{font-weight:600;margin:10px 0}
 </style></head>
 <body>
 <div class="page-head"><header><div class="wrap bar">
 <div class="brand"><svg viewBox="0 0 42 46" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"><path d="M3 12 21 3 39 12 21 21ZM3 12v21l18 10 18-10V12M21 21v22M12 7l18 10v10"/></g></svg>Warehouse Billing</div>
-<div class="switch"><button id="short">Short tour<span> · 12</span></button><button id="walk">Full tour<span> · 61</span></button><button id="play">Playground</button><button id="decisions">Decisions</button></div>
+<nav class="switch" aria-label="Demo mode"><button id="offline-demo">Offline demo</button><button id="live-demo">Live demo</button></nav>
+<nav class="switch" id="tours" aria-label="Offline activities"><button id="short">Short tour<span> · 12</span></button><button id="walk">Full tour<span> · 61</span></button><button id="play">Simulation</button></nav>
+<button id="decisions">Decisions</button>
 <div class="tools">
 <span id="status" class="status">Replay</span>
 <button class="icon" id="auto" title="Play" aria-label="Play"></button>
@@ -415,7 +456,8 @@ td select.tag:hover{background:#dfeceb}
 </div>
 <div id="history" role="region" aria-label="Everything that has happened" hidden></div>
 </div></div></div>
-<div class="wrap" id="timeline" hidden><ol id="events" aria-label="Progress"></ol><div id="picked" role="group" aria-label="The row you clicked" hidden></div></div></div></div>
+<div class="wrap" id="timeline" hidden><ol id="events" aria-label="Progress"></ol><div id="picked" role="group" aria-label="The row you clicked" hidden></div></div>
+<progress id="tour-progress" aria-label="Tour step"></progress></div></div>
 <section class="wrap" id="panel" aria-label="Control panel" hidden>
 <div class="tray t-customer"><div class="joined">
 <select id="who" aria-label="Customer"></select><button id="p-new" title="New customer" aria-label="New customer"></button><button id="p-delete"></button><label class="euro">€<input id="amount" value="30.00" inputmode="decimal" aria-label="Amount in euros"></label>
@@ -448,10 +490,10 @@ const data={"sha":"6bf9de7e2daa10d0bd7621e99304f36cce3c2bc0a77b5b7663c6d0f36c647
         {
           "key": "modes",
           "when": "Live PostgreSQL and offline simulation",
-          "what": "The same HTML controls Laravel when served by Docker. Open the file directly for the JavaScript simulation and two recorded tours.",
+          "what": "Live demo connects automatically to the private Laravel workers and a disposable PostgreSQL warehouse through the local controller. Offline demo keeps the two recorded tours and the JavaScript simulation separate. Switching back resumes the live session while it is active.",
           "why": "A reviewer can explore without installing anything, then verify the same payment rules against a real database.",
           "instead": "A simulation alone cannot demonstrate SQL locks or commits. Separate interfaces would make the two versions harder to compare.",
-          "trade": "Offline timings describe browser work. Recorded tests, source and tour data belong to v1.0. The current live demo uses synthetic data.",
+          "trade": "The offline view loads once on the first switch. It preserves both histories without copying live data to the simulation. Idle warehouses expire after 30 minutes. The standalone file stays offline until you choose to check or open the local demo. Offline timings describe browser work. Recorded tests, source and tour data belong to v1.0.",
           "steps": [],
           "related": [
             "deploy",
@@ -2005,7 +2047,7 @@ function buttons(){
  $('#why').title=why?why.when:'No separate decision behind this step';
  $('#technical').disabled=running||blocked;
  if(live)$('#inspect').disabled=running||blocked;
- for(const id of ['short','walk','play','restart','stop','auto','jump'])$('#'+id).disabled=running||(blocked&&['jump','auto','stop'].includes(id));
+ for(const id of ['offline-demo','live-demo','short','walk','play','restart','stop','auto','jump'])$('#'+id).disabled=running||(blocked&&['jump','auto','stop'].includes(id));
  $('#stop').hidden=!live;
  for(const m of ['short','walk','play'])$('#'+m).setAttribute('aria-pressed',mode===m);
  const play=$('#auto');
@@ -2019,8 +2061,8 @@ function buttons(){
  for(const node of document.querySelectorAll('.flow-node'))node.disabled=running||blocked;
  $('#status').title=!playing()?'':live?'Laravel runs on local PostgreSQL. The clock, service pause and reply loss are demo controls.':'JavaScript simulation. No server requests.';
  if(!playing())return;
- $('#status').textContent=live?(closed?'Closed':error?'Offline':!latest()?'History':'Live · PostgreSQL'):'Simulation';
- $('#status').classList.toggle('live',live&&!closed&&!error);
+ if(live)showConnection();else $('#status').textContent='Simulation';
+ for(const field of document.querySelectorAll('#panel button,#panel select,#panel input'))field.disabled=running||blocked;
  drawPlayButtons();if(!blocked&&data.play.length)drawPanel();
 }
 function paintFlow(){
@@ -2083,11 +2125,32 @@ function jump(i){
  if(running||closed||error||i<0||i>=steps().length||live&&!playing()&&i>frontier)return;
  pause();pos=i;at=0;paint();
 }
-let sessionId='';
-async function rpc(path,body,id=sessionId){
- const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Session':id},body:JSON.stringify(body)});
+let sessionId='',connection='',checking=false;
+function showConnection(){
+ const status=$('#status'),faults=data.play.at(-1)?.state.faults;
+ const problem=error?'Unavailable · Restart':connection|| (faults?.database?'Database off · demo':faults?.service?'Service off · demo':'');
+ const label=closed?'Closed':problem||(!data.play.length?'Connecting…':!latest()?'History':'Live · PostgreSQL');
+ status.textContent=label;
+ status.classList.toggle('live',!closed&&!problem&&!!data.play.length);
+ status.classList.toggle('problem',!closed&&!!problem);
+ status.title='Local demo session · '+label;
+ $('#live-demo').title=status.title;
+}
+async function checkConnection(){
+ if(checking||running||closed||error||!sessionId||document.hidden||$('#offline-view')?.open||$('#live-load'))return;
+ const id=sessionId,last=data.play.at(-1);
+ checking=true;
+ let result;
+ try{result=(await rpc('status',{},id,AbortSignal.timeout(5000))).active?'':'Session expired · Restart'}
+ catch{result='Demo unreachable'}
+ finally{checking=false}
+ if(!running&&sessionId===id&&last===data.play.at(-1)&&!closed&&!error){connection=result;showConnection()}
+}
+async function rpc(path,body,id=sessionId,signal){
+ const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Session':id},body:JSON.stringify(body),signal});
  const x=await res.json();
  if(!res.ok||x.error)throw new Error(x.error||'Please restart the tour.');
+ if(path==='play')connection='';
  return x;
 }
 function ready(s){
@@ -2163,16 +2226,30 @@ function pick(t,i){
  for(const [card,top] of scrolled)$('#'+card).scrollTop=top; // The row stays under the mouse.
  $(`#${t} tr[data-k="${i}"]`).focus({preventScroll:true});
 }
+function drawTour(bar){
+ const list=steps(),progress=$('#tour-progress');
+ progress.max=list.length;progress.value=pos+1;
+ progress.setAttribute('aria-valuetext',`Step ${pos+1} of ${list.length}`);
+ $('#timeline').hidden=false;
+ bar.innerHTML=list.map((s,i)=>`<li class="${i<=pos?'done':''}"><button data-step="${i}" tabindex="${i===pos?0:-1}" ${i===pos?'aria-current="step"':''} title="${i+1} · ${esc(data.words[s.id-1])}" aria-label="Step ${i+1}: ${esc(data.words[s.id-1])}"><span class="mark calm">${i+1}</span></button></li>`).join('');
+ revealTourStep();
+}
+function revealTourStep(){
+ const bar=$('#events'),now=bar.querySelector('[aria-current=step]');
+ if(playing()||!now)return;
+ const x=now.offsetLeft-bar.offsetLeft;
+ if(x<bar.scrollLeft+5||x+now.offsetWidth+5>bar.scrollLeft+bar.clientWidth)bar.scrollLeft=x-bar.clientWidth/2;
+}
+window.addEventListener('resize',revealTourStep);
 function drawPicked(){
  if(picked&&picked.from!==steps()[opening()])picked=null;
  const on=!!picked&&!closed&&!error,bar=$('#events'),box=$('#picked');
  for(const row of document.querySelectorAll('tr.found'))row.classList.remove('found');
- if(!playing())$('#timeline').hidden=!on;
  box.hidden=!on;bar.classList.toggle('picking',on);
+ if(!playing())drawTour(bar);
  if(!on)return;
  const {t,id,name,icon}=picked,hits=rowHistory(t,id),n=hits.indexOf(pos),i=spot(db[t],id),focus=document.activeElement?.dataset?.go;
- if(!playing())bar.innerHTML=hits.map(i=>`<li class="${i<=pos?'done':''}"><button data-step="${i}" ${i===pos?'aria-current="step"':''} title="${i+1} · ${esc(data.words[steps()[i].id-1])}"><span class="mark calm">${i+1}</span></button></li>`).join('');
- [...bar.children].forEach((li,i)=>li.classList.toggle('hit',!playing()||hits.includes(i)));
+ [...bar.children].forEach((li,i)=>li.classList.toggle('hit',hits.includes(i)));
  const arrow=(to,label,icon)=>`<button data-go="${label}" data-step="${to??''}" title="${label} step of this row" aria-label="${label} step of this row" ${to===undefined?'disabled':''}>${icon}</button>`;
  box.innerHTML=`${chip([icon],13)}<b>${esc(name)}</b>${hits.length?arrow(hits.findLast(x=>x<pos),'Previous',icons.prev)+`<span class="nth">${n<0?many(hits.length,'step'):`${n+1} / ${hits.length}`}</span>`+arrow(hits.find(x=>x>pos),'Next',icons.next):'<span class="nth">never changed</span>'}<button data-go="details" title="Its values and linked rows" ${i<0?'disabled':''}>Details</button><button data-go="close" title="Clear" aria-label="Clear">×</button>`;
  if(focus)box.querySelector(`[data-go="${focus}"]`)?.focus();
@@ -2466,7 +2543,10 @@ $('#timeline').onclick=$('#history').onclick=e=>{
  const b=e.target.closest('button');if(!b||running)return;
  if(b.dataset.go==='close'){picked=null;return paint()}
  if(b.dataset.go==='details')return record(picked.t,db[picked.t].findIndex(x=>key(x)===picked.id));
- if(b.dataset.step)visit(+b.dataset.step);
+ if(b.dataset.step){
+  if(!playing()&&!picked)jump(+b.dataset.step);
+  else visit(+b.dataset.step);
+ }
 };
 $('#db').onmouseover=e=>{const r=e.target.closest('tr[data-k]');for(const tr of document.querySelectorAll('tr[data-k]'))tr.classList.toggle('related',!!r&&r.dataset.client===tr.dataset.client)};
 $('#db').onmouseleave=()=>document.querySelectorAll('tr.related').forEach(t=>t.classList.remove('related'));
@@ -2876,6 +2956,7 @@ async function startPlay(){
  data.play=[];pos=dropped=0;who=2;
  if(live){
   $('#amount').value='30.00';
+  connection='';buttons();
   setting.from='example';
   if(sessionId&&!error)await rpc('stop',{}).catch(()=>{});
   sessionId=(await rpc('start',{mode:'play'})).session;
@@ -2903,7 +2984,6 @@ function drawPanel(){
  label('lock','Lock '+(s.clients.length?fullName.test(name)?name.split(' ')[0]:name:'customer'));label('monday','Next '+days[s.billing.day-1]);
  $('#p-run').innerHTML=automatic?icons.pause+'Pause':icons.play+'Let it run';$('#p-run').disabled=!!error||closed;
  $('#situations').innerHTML=`Situations <span>${seen.size}/${situations.length}</span>`;
- for(const b of document.querySelectorAll('#panel button:not(#p-run),#panel select,#panel input'))b.disabled=running||!!error||closed;
  $('#p-again').disabled||=!sent;
  let what='';try{if(kind)what=(kind==='charge'?'−':'+')+euro(Engine.parse(String(JSON.parse(sent.body).amount)))}catch{}
  $('#p-again').innerHTML=glyph('again')+'Send again'+(what?`<span class="moved ${kind==='charge'?'out':'in'}">${what}</span>`:'');
@@ -3025,6 +3105,9 @@ $('#db').onchange=e=>{const s=e.target.closest('select[data-order]');if(s){html.
 
 // Live inspector
 // Live load test
+$('#offline-demo').setAttribute('aria-pressed',!live);
+$('#live-demo').setAttribute('aria-pressed',live);
+$('#tours').hidden=live;
 if(live){
  situations.unshift({group:'Recovery',why:'ack',when:'When PostgreSQL commits but the API returns 503',
   start:'Mantas needs €30 to pay his €80 invoice. The database will commit before Laravel loses confirmation.',
@@ -3033,11 +3116,29 @@ if(live){
   if(sessionId&&!closed&&!e.persisted)fetch('stop',{method:'POST',keepalive:true,
    headers:{'Content-Type':'application/json','X-Session':sessionId},body:'{}'}).catch(()=>{});
  });
- $('#short').textContent='Offline tours';
- $('#short').onclick=()=>window.open('/offline','_blank','noopener');
- $('#walk').hidden=true;
- $('#play').textContent='Live demo';
- $('#play').onclick=()=>modal('Live demo',pre('Local PHP · Laravel · PostgreSQL')+
+ // Leaving this document ends its warehouse. Keep the two controllers isolated
+ // and mount the recorded demo only on the first visit.
+ $('#offline-demo').onclick=()=>{
+  pause();
+  let view=$('#offline-view');
+  if(!view){
+   view=document.createElement('dialog');
+   view.id='offline-view';
+   view.setAttribute('aria-label','Offline demo');
+   view.onclose=()=>{if(view.isConnected)view.querySelector('iframe').contentWindow?.pause?.();checkConnection()};
+   view.innerHTML='<iframe title="Offline demo" src="/offline"></iframe>';
+   const frame=view.firstChild;
+   frame.onload=()=>{
+    if(!frame.contentDocument?.querySelector('#offline-demo[aria-pressed=true]')){
+     view.close();view.remove();
+     modal('Offline demo unavailable','<p>Check that Docker is running, or open demo/index.html from your extracted folder.</p>');
+    }
+   };
+   document.body.append(view);
+  }
+  view.showModal();
+ };
+ $('#live-demo').onclick=()=>modal('Live demo',pre('Local PHP · Laravel · PostgreSQL')+
   whyLinks({modes:'Why two modes?',session:'Why separate sessions?',faults:'Which failures are real?'})+
   '<p>Choose Bill now, then Add money for Mantas. Inspect backend shows each SQL statement and the changes to the wallet.</p>'+
   '<p>Open Situations to try a lost commit confirmation. Use Restart to reset this tab’s warehouse.</p>'+
@@ -3053,8 +3154,32 @@ if(live){
  $('#clock').title='Simulated Vilnius scheduler clock';
  $('#clock').insertAdjacentHTML('beforebegin','<span style="font-size:11px;color:var(--dim)">Demo time</span>');
  $('#status').setAttribute('aria-live','polite');
+ setInterval(checkConnection,15000);
+ document.addEventListener('visibilitychange',checkConnection);
 }else{
- $('#play').textContent='Simulation';
+ $('#offline-demo').onclick=()=>modal('Offline demo','<p>Short tour and Full tour replay recorded steps. Simulation runs in this browser. These activities never change the live warehouse.</p>');
+ $('#live-demo').onclick=()=>{
+  pause();
+  const view=window.frameElement?.closest('#offline-view');
+  if(view)return view.close();
+  if(location.pathname==='/offline'&&/^https?:$/.test(location.protocol))return location.assign('/');
+  modal('Start the live demo','<p>This HTML file runs offline. Live payments need the local Docker demo. Start Docker and run this command in the extracted <b>warehouse-billing</b> folder.</p>'+
+   pre('docker compose -f compose.demo.yaml up --build --wait')+
+   '<p>127.0.0.1 means this computer. No login or database settings are needed. Wait for Docker to finish before opening the link.</p>'+
+   '<button id="check-demo">Check local demo</button><p id="availability" role="status">Not checked</p>'+
+   '<a href="http://127.0.0.1:8090/" target="_blank" rel="noopener noreferrer">Open the live demo at 127.0.0.1:8090 ↗</a>');
+  const check=$('#check-demo'),message=$('#availability');
+  check.onclick=async()=>{
+   check.disabled=true;message.textContent='Checking this computer…';
+   try{
+    const res=await fetch('http://127.0.0.1:8090/ready',{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(4000)});
+    if(!res.ok||(await res.json()).demo!=='warehouse-billing')throw new Error();
+    message.textContent='Ready · The local demo and PostgreSQL are reachable.';
+   }catch{
+    message.textContent='Could not reach the demo. Check that Docker has started, or continue offline. Some browsers block checks from files.';
+   }finally{check.disabled=false}
+  };
+ };
 }
 restart(live?'play':'short').then(()=>{if(location.hash==='#decisions')decisions()});
 

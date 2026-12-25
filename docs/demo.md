@@ -6,9 +6,17 @@ In the extracted repository, with Docker running in Linux container mode, run `d
 
 If port 8090 is busy, set `$env:DEMO_PORT=8091` in PowerShell or `export DEMO_PORT=8091` in a POSIX shell before starting. Use that port in the URL. For startup issues, run `docker compose -f compose.demo.yaml logs --tail 60`.
 
+## Connection status
+
+The Docker command starts the controller and databases. Open the local link once Compose finishes. The live page creates a disposable warehouse automatically. There is no address field, account or database password to fill in. **Live · PostgreSQL** (green dot on a phone) means the local demo session is connected. The controller runs billing commands and sends payment requests to private Laravel workers. The regular service on port 8000 runs separately, with its own data.
+
+The visible live page checks its session every 15 seconds while idle and on return from the offline view. This read-only check does not keep a session alive. It does not test every payment worker. **Demo unreachable** means the last check failed. Check Docker and the port. **Session expired** means the warehouse is gone or has been idle for 30 minutes. Use **Restart** to begin again. **Database off** and **Service off** in the control panel are deliberate exercises for that session.
+
+When opening the file directly, **Live demo** shows the command and link. **Check local demo** is optional. It requests only the readiness result on this computer at port 8090, without credentials or sample data. It does not start Docker or create a session. A stopped service, a different port or browser restrictions can prevent this check. Use the address matching your chosen port after Docker starts.
+
 ## Offline walkthrough
 
-Open [demo/index.html](../demo/index.html) from the extracted project or choose **Offline tours** in the [live demo](http://127.0.0.1:8090/). **Short tour** and **Full tour** replay 12 and 61 recorded steps. **Simulation** runs a local JavaScript model. Choose **Decisions** in the header to explore the rules or read the [decision guide](decisions.md). The [original v1.0 HTML](https://github.com/VulkanVX/warehouse-billing/releases/download/v1.0/warehouse-billing-demo.html) is also available separately.
+Open [demo/index.html](../demo/index.html) from the extracted project or choose **Offline demo** in the [live demo](http://127.0.0.1:8090/). **Short tour** and **Full tour** replay 12 and 61 recorded steps. The numbered bar tracks your step. Select a number to jump or click a table row to highlight its changes. **Next** walks through the parts of a step before moving on. **Simulation** runs a local JavaScript model. Choose **Decisions** in the header to explore the rules or read the [decision guide](decisions.md). The [original v1.0 HTML](https://github.com/VulkanVX/warehouse-billing/releases/download/v1.0/warehouse-billing-demo.html) is also available separately.
 
 ## Decisions and Why
 
@@ -32,11 +40,11 @@ Back and Next inspect stored snapshots. A new action runs against the latest sta
 
 ## What runs
 
-- The released HTML already had a switch for live execution, with a browser engine and hooks for a separate controller. [The same HTML](../demo/index.html) now opens directly in offline mode or connects to [the local controller](../demo/router.php) when served by the demo stack. Live mode uses the interactive playground. Its guided situations execute on demand. **Offline tours** opens the original recorded walkthroughs in another tab. The archived test and source views refer to v1.0.
+- [The same HTML](../demo/index.html) opens directly in offline mode or connects to [the local controller](../demo/router.php) when served by the demo stack. From the live page, **Offline demo** loads the recorded view once inside the current tab. **Live demo** returns to the same warehouse. This preserves the live session on a switch and keeps the browser simulation separate. Reloading the page starts over. The archived test and source views refer to v1.0.
 - Payments use HTTP inside the demo container, through Laravel's HTTP kernel and the existing routes. Billing and reconciliation use Laravel's Artisan dispatcher. Orders, test customers and deliberate balance edits are database fixtures. They are outside the billing API.
 - Each completed action reads the session's PostgreSQL tables again. The action time covers execution on the demo server before that readback. Individual HTTP times include the internal round trip and lock waits. Query times come from Laravel's successful query events. They exclude failed statements and do not have to add up to elapsed time. The trace is diagnostic and adds overhead. Use [the benchmark](benchmark.md) for performance measurements.
 - The scheduler clock is a controlled Vilnius time. A jump asks the real weekly command once at its destination. PostgreSQL still timestamps records using its own clock. Service off pauses dispatch. Database off directs new application connections to a missing database. Lock recreates a real row lock during each action. Lose next reply hides a returned response from the simulated caller. The separate post-commit example injects an error at the application boundary. Neither reproduces packet loss on a network.
-- The playground normally uses two private payment workers. **High load** has a fixed weekly workload and three shorter payment scenarios. Each uses four concurrent HTTP streams. The **Offline tours → Simulation → High load** examples run in the browser.
+- The playground normally uses two private payment workers. **High load** has a fixed weekly workload and three shorter payment scenarios. Each uses four concurrent HTTP streams. The **Offline demo → Simulation → High load** examples run in the browser.
 
 ## What the milliseconds mean
 

@@ -24,18 +24,35 @@ if (! preg_match('/\A(?:127\.0\.0\.1|localhost)(?::\d+)?\z/', $host) || getenv('
     answer(['error' => 'Use the local demo stack.'], 403);
 }
 $path = $_SERVER['REQUEST_URI'];
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && $path === '/ready') {
+    // The standalone HTML can check readiness on demand. No session or customer data.
+    if (($_SERVER['HTTP_ORIGIN'] ?? '') === 'null') {
+        // Local files have an opaque origin. This public readiness bit is all they can read.
+        header('Access-Control-Allow-Origin: null');
+    }
+    try {
+        $probe = new PDO('pgsql:host=sandbox;dbname=fixtures;connect_timeout=2', 'presenter', getenv('DB_PASSWORD'));
+        $probe->query('SELECT 1 FROM clients LIMIT 1');
+        answer(['demo' => 'warehouse-billing']);
+    } catch (Throwable) {
+        answer([], 503);
+    }
+}
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && in_array($path, ['/', '/offline'], true)) {
     $html = file_get_contents('demo/index.html');
     if ($path === '/') {
         $html = str_replace('<!-- live controller -->', '<script>window.DB_LIVE=true</script>', $html);
         $html = str_replace('// Live inspector', file_get_contents('demo/trace.js'), $html);
         $html = str_replace('// Live load test', file_get_contents('demo/load.js'), $html);
+    } else {
+        // Only the recorded, backend-free view can be shown inside the local demo.
+        header('X-Frame-Options: SAMEORIGIN');
     }
     header('Content-Type: text/html; charset=UTF-8');
     echo $html;
     exit;
 }
-if ($_SERVER['REQUEST_METHOD'] !== 'POST' || ! in_array($path, ['/start', '/play', '/stop', '/load', '/progress', '/cancel'], true)) {
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' || ! in_array($path, ['/start', '/play', '/stop', '/load', '/progress', '/cancel', '/status'], true)) {
     answer(['error' => 'Unknown demo action.'], 404);
 }
 if (($_SERVER['HTTP_ORIGIN'] ?? '') !== 'http://'.$host || ($_SERVER['CONTENT_TYPE'] ?? '') !== 'application/json') {
@@ -45,6 +62,16 @@ if (($_SERVER['HTTP_ORIGIN'] ?? '') !== 'http://'.$host || ($_SERVER['CONTENT_TY
 try {
     $action = json_decode(file_get_contents('php://input', length: 65537), true, 12, JSON_THROW_ON_ERROR);
     $admin = new PDO('pgsql:host=sandbox;dbname=postgres', 'presenter', getenv('DB_PASSWORD'));
+    $id = $_SERVER['HTTP_X_SESSION'] ?? '';
+    if ($path === '/status') {
+        // A visible idle tab must not extend the session or trigger cleanup.
+        $active = preg_match('/\A[0-9a-f]{32}\z/', $id)
+            && $admin->query("SELECT to_regclass('sessions')")->fetchColumn()
+            && $admin->query("SELECT 1 FROM sessions WHERE id = '$id'
+                AND touched >= now() - interval '30 minutes'
+                AND EXISTS (SELECT 1 FROM pg_database WHERE datname = 'demo_$id')")->fetchColumn();
+        answer(['active' => $active]);
+    }
     $admin->exec('CREATE TABLE IF NOT EXISTS sessions (id text PRIMARY KEY, touched timestamptz DEFAULT now())');
     $admin->exec('CREATE TABLE IF NOT EXISTS load_runs (
         id text PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
@@ -52,7 +79,6 @@ try {
         updated_at timestamptz NOT NULL DEFAULT now()
     )');
     require 'demo/LoadTest.php';
-    $id = $_SERVER['HTTP_X_SESSION'] ?? '';
     $expired = $admin->query("DELETE FROM sessions WHERE touched < now() - interval '30 minutes' RETURNING id");
     foreach ($expired->fetchAll(PDO::FETCH_COLUMN) as $old) {
         if (preg_match('/\A[0-9a-f]{32}\z/', $old)) {

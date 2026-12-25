@@ -256,9 +256,14 @@ function checkDecisionGuide(string $offline, string $live): void
 }
 
 $live = callDemo('/');
+check(json_decode(callDemo('/ready'), true) === ['demo' => 'warehouse-billing'], 'standalone demo readiness');
 $offline = callDemo('/offline');
 check(str_contains($live, 'window.DB_LIVE=true'), 'live page');
 check(! str_contains($offline, 'window.DB_LIVE=true'), 'offline page');
+foreach ([$live, $offline] as $page) {
+    check(str_contains($page, 'id="offline-demo"') && str_contains($page, 'id="live-demo"'), 'both demo modes');
+    check(str_contains($page, 'id="tour-progress"'), 'recorded tour progress');
+}
 checkDecisionGuide($offline, $live);
 callDemo('/clients/1', status: 404);
 callDemo('/start', input: [], status: 403, from: 'https://example.invalid');
@@ -266,6 +271,9 @@ callDemo('/play', input: [], status: 409);
 $a = callDemo('/start', input: [])['session'];
 $b = callDemo('/start', input: [])['session'];
 check($a !== $b, 'independent sessions');
+callDemo('/status', $a, [], 403, 'https://example.invalid');
+check(callDemo('/status', $a, []) === ['active' => true], 'session online');
+check(callDemo('/status', '', []) === ['active' => false], 'missing session stays offline');
 $play = fn (array $input) => callDemo('/play', $a, $input);
 $setup = ['do' => 'setup', 'example' => true];
 $play($setup);
@@ -321,6 +329,7 @@ callDemo('/progress', $a, [], 400);
 callDemo('/cancel', $a, [], 400);
 check($play(['do' => 'books'])['state'] === $reset, 'loads leave the playground alone');
 callDemo('/stop', $a, []);
+check(callDemo('/status', $a, []) === ['active' => false], 'closed session stays closed');
 callDemo('/play', $a, $setup, 409);
 callDemo('/stop', $b, []);
 echo "Live demo, isolation, SQL traces, billing, recovery, replay, lock contention and load tests passed.\n";

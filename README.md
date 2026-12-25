@@ -6,13 +6,15 @@ Each week, the service invoices orders that have arrived and collects payment fr
 
 ## Live demo
 
-Start Docker with Linux containers and Compose v2. In the extracted project folder, run this command in PowerShell or a terminal. The first build downloads dependencies. No separate PHP installation, external account or paid service is required.
+Extract the ZIP. Start Docker with Linux containers and Compose v2. Open PowerShell or a terminal **in the `warehouse-billing` folder containing `compose.demo.yaml`**. The first build downloads dependencies.
 
 ```sh
 docker compose -f compose.demo.yaml up --build --wait
 ```
 
-Open **[127.0.0.1:8090](http://127.0.0.1:8090/)**. The HTML controls real Laravel requests, billing commands and PostgreSQL transactions. Each tab gets disposable sample data. Keep the demo and API on localhost. Both are unauthenticated.
+Open **[127.0.0.1:8090](http://127.0.0.1:8090/)**. **Live · PostgreSQL** confirms the connection. No credentials, URL settings or separate API startup are needed. The controller runs real Laravel requests and billing commands on disposable sample data for this tab. The regular service on port 8000 has its own data. Keep both on localhost.
+
+Switch between **Offline demo** and **Live demo** in the header. Returning resumes the same warehouse while the session is active. Idle sessions expire after 30 minutes. Use **Restart** for fresh data. [Connection status and troubleshooting](docs/demo.md#connection-status)
 
 | Try this | Check the result |
 |---|---|
@@ -23,7 +25,7 @@ Open **[127.0.0.1:8090](http://127.0.0.1:8090/)**. The HTML controls real Larave
 
 For a lost commit confirmation, open **Situations** and choose the first recovery example. For concurrent billing, choose **High load → Weekly billing · 10,000 payments**. Allow several minutes and several GiB for six million orders. [Walkthrough, expected totals and timing details](docs/demo.md)
 
-**Restart** resets this tab. To stop only the demo and delete its dedicated weekly data volume, run
+To stop the demo and remove its weekly test data, run
 
 ```sh
 docker compose -f compose.demo.yaml down -v
@@ -31,11 +33,11 @@ docker compose -f compose.demo.yaml down -v
 
 ## Offline demo
 
-Open [demo/index.html](demo/index.html) directly in a browser from the extracted folder. The 12- and 61-step tours replay recorded data. **Simulation** runs in JavaScript without PHP or PostgreSQL.
+Choose **Offline demo** or open [demo/index.html](demo/index.html) directly without Docker. **Short tour** (12 steps) and **Full tour** (61) replay recorded data. Select a number on the progress bar to jump. **Simulation** runs in JavaScript. From the file, **Live demo** shows the startup command, **Check local demo** and the link. Checks are optional. `127.0.0.1` means this computer.
 
 ## Decisions
 
-Open [Decisions](http://127.0.0.1:8090/#decisions) in either demo, or press **Why** on a step. Search for “100 wallets”, “lost reply” or “workers” to see the reasoning, alternatives and measured costs. [Decision guide](docs/decisions.md) · [Architecture](docs/operations.md#architecture) · [Recovery](docs/operations.md#when-something-goes-wrong)
+Select **Decisions** in either demo or press **Why** on a step. Search for “100 wallets”, “lost reply” or “workers” to see alternatives and measured costs. [Open live Decisions](http://127.0.0.1:8090/#decisions) · [Decision guide](docs/decisions.md) · [Architecture](docs/operations.md#architecture) · [Recovery](docs/operations.md#when-something-goes-wrong)
 
 ## Start the service
 
@@ -46,7 +48,7 @@ docker compose up --build --wait
 docker compose exec app php artisan invoices:generate --json
 ```
 
-Open [client 2](http://127.0.0.1:8000/clients/2) to see the open invoice. [PowerShell and curl examples](docs/operations.md#api-examples) · [OpenAPI](docs/openapi.yaml) · [Service lifecycle](docs/operations.md#lifecycle)
+Open [client 2](http://127.0.0.1:8000/clients/2) to see the open invoice. Stop with `docker compose down` to retain the data. [API examples](docs/operations.md#api-examples) · [OpenAPI](docs/openapi.yaml) · [Service lifecycle](docs/operations.md#lifecycle)
 
 ## Tests
 
