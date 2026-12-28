@@ -34,21 +34,29 @@ groups and schedules up to two independent wallet groups at a time. When
 payment activity increases, it can reduce concurrency. Both services lock
 wallets and commit the balance, journal entries and keyed response together.
 
-The table shows mean weekly billing time across four runs per engine on
-one machine. Customers kept making wallet payments throughout each run.
+Weekly billing ran on one machine while customers made €0.01 charges and
+top-ups at a fixed rate. The orders were already in PostgreSQL. **Runs**
+counts trials per engine. The first two rows show means. The last two
+are exploratory, with one run each.
 
-========================  ==============  ===========  =======  ==========
-Orders / customers        Extra payments  Traditional  TPE      Time saved
-========================  ==============  ===========  =======  ==========
-6 million / 150,000       250 per second  57.90 s      15.93 s  **72.5%**
-1 million / 25,000        500 per second  26.03 s      2.81 s   **89.2%**
-========================  ==============  ===========  =======  ==========
+==================  =========  ==========  ===========  ========  ==========  ====
+Workload            Customers  Payments/s  Traditional  TPE       Time saved  Runs
+==================  =========  ==========  ===========  ========  ==========  ====
+6M orders           150,000    250         57.90 s      15.93 s   **72.5%**   4
+1M orders           25,000     500         26.03 s      2.81 s    **89.2%**   4
+6M, more customers  2,400,000  250         474.07 s     170.46 s  **64.0%**   1
+6M, older bills     150,000    250         52.58 s      19.27 s   **63.3%**   1
+==================  =========  ==========  ===========  ========  ==========  ====
 
-The orders were already in PostgreSQL. In the six-million-order case,
-billing settled 150,000 invoices. Payment p99 during billing fell from
-3.25 to 2.27 ms, while peak anonymous memory rose from 88 to 154 MiB.
-In a separate single run with 2.4 million customers, p99 rose from 5.33
-to 8.33 ms. See the `benchmark method and trade-offs <https://github.com/VulkanVX/warehouse-billing/blob/v2.0.0/docs/agents/benchmark.md>`_.
+Each order cost €0.10. Customers had 40 orders each, except in the
+**more customers** case, where they had two or three. **Older bills** added
+225,000 unpaid €1 invoices to the 150,000 new invoices.
+
+With 150,000 customers and no older bills, payment p99 fell from 3.25
+to 2.27 ms, while peak anonymous memory rose from 88 to 154 MiB.
+With 2.4 million customers, p99 rose from 5.33 to 8.33 ms. The
+\`benchmark method and trade-offs <https://github.com/VulkanVX/warehouse-billing/blob/v2.0.0/docs/agents/benchmark.md>\`_
+cover the database limits, timing windows and individual workloads.
 
 Explore the implementation
 --------------------------
