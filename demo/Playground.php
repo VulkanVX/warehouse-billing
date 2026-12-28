@@ -52,6 +52,8 @@ final class Playground
             'faults' => ['crash' => false, 'service' => false, 'database' => false, 'locks' => []],
         ];
         CarbonImmutable::setTestNow(CarbonImmutable::parse($this->state['clock'], 'Europe/Vilnius'));
+        // CASCADE also resets TPE's invoice_lines via its invoice foreign key.
+        // The orders trigger clears arrival_hints in the same reset.
         $db->exec(<<<'SQL'
             CREATE TABLE IF NOT EXISTS demo_controls (state text);
             TRUNCATE demo_controls, clients, orders, invoices, wallet_entries, request_receipts,

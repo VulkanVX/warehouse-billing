@@ -1,0 +1,266 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="warehouse-flow" viewBox="0 0 1000 1450" width="1000" height="1450" font-family="Segoe UI, Arial, sans-serif" fill="#123543" role="img" aria-labelledby="flow-title flow-desc">
+<title id="flow-title">How Warehouse Billing works from startup to reconciliation</title>
+<desc id="flow-desc">Six connected stages. The offline HTML demo runs locally. The live gateway sends an action to one isolated Laravel demo. Standalone APIs use separate persistent databases. Traditional boots Laravel per request and processes groups in sequence. The Theoretical Performance Engine (TPE) reuses workers and adjusts concurrent groups. HTTP charge and top-up requests and weekly billing use the same wallet locks. Only arrived orders without an invoice qualify. A matching request key replays the saved result. Credits and scheduled billing pay open invoices oldest first. Database changes commit together. Lost replies can be retried with the original key, and unfinished billing resumes from recorded work. Customer history, the demo inspector and a daily audit show the result.</desc>
+<defs>
+<marker id="flow-go" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path fill="#00765f" d="M0 0L9 4.5 0 9Z"/></marker>
+<marker id="flow-retry" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path fill="#ad263a" d="M0 0L9 4.5 0 9Z"/></marker>
+<g id="flow-icons" fill="none">
+
+<g id="flow-icon-browser" fill="none" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="22" height="18" rx="3"/><path d="M1 9H23M5 6H6M9 6H10M6 14H12M6 17H17"/></g>
+<g id="flow-icon-gateway" fill="none" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 12H12V5H18M12 12V19H18"/><rect x="1" y="9" width="6" height="6" rx="1"/><rect x="17" y="2" width="6" height="6" rx="1"/><rect x="17" y="16" width="6" height="6" rx="1"/></g>
+<g id="flow-icon-db" fill="none" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="10" ry="3.5"/><path d="M2 5V19a10 3.5 0 0 0 20 0V5M2 12a10 3.5 0 0 0 20 0"/></g>
+<g id="flow-icon-wallet" fill="none" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="6" width="21" height="15" rx="3"/><path d="M2 8V6L18 2V6M22 11H17a2.5 2.5 0 0 0 0 5H22"/></g>
+<g id="flow-icon-order" fill="none" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.5 12 1l10 5.5V18l-10 5-10-5ZM2 6.5l10 5.5 10-5.5M12 12v11M7 4l10 5.5v4"/></g>
+<g id="flow-icon-clock" fill="none" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></g>
+<g id="flow-icon-key" fill="none" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="9" r="5.5"/><path d="m11 13 9 9m-3-3 3-3m0 6 3-3"/></g>
+<g id="flow-icon-bill" fill="none" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2H20V22L16 20 12 22 8 20 4 22ZM8 7H16M8 11H16M8 15H13"/></g>
+<g id="flow-icon-lock" fill="none" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="10" width="18" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0V10M12 15v2"/></g>
+<g id="flow-icon-done" fill="none" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m7 12 3 3 7-7"/></g>
+<g id="flow-icon-retry" fill="none" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 1 1 3 8M3 4v7H10"/></g>
+<g id="flow-icon-report" fill="none" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="19" rx="3"/><path d="M7 8H17M8 17V14M12 17V11M16 17V13"/></g>
+</g>
+</defs>
+<rect x="1" y="1" width="998" height="1448" rx="18" fill="#fff" stroke="#d6e0e4"/>
+<g id="flow-heading">
+<text x="27" y="34" font-size="14" fill="#00765f" font-weight="700" text-anchor="start" letter-spacing="1.7" xml:space="preserve">WAREHOUSE BILLING   /   SYSTEM FLOW</text>
+<text x="971" y="34" font-size="15" fill="#385463" font-weight="500" text-anchor="end">Laravel 12   ·   PHP 8.4   ·   PostgreSQL 17</text>
+<text x="27" y="70" font-size="27" fill="#123543" font-weight="700" text-anchor="start">How orders, invoices and wallet payments connect</text>
+</g>
+<path d="M32 107V1304" fill="none" stroke="#c4e3db" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<g id="flow-launch">
+<g id="flow-step-1">
+<circle cx="32" cy="109" r="16" fill="#00765f"/>
+<text x="32" y="114.5" font-size="15" fill="#fff" font-weight="700" text-anchor="middle">01</text>
+<text x="70" y="115" font-size="19" fill="#123543" font-weight="700" text-anchor="start">Start locally</text>
+<text x="970" y="114" font-size="15" fill="#385463" font-weight="500" text-anchor="end">The root command starts both demos and the Traditional API. Start the TPE API separately.</text>
+</g>
+<g id="flow-offline">
+<rect x="70" y="134" width="258" height="143" rx="11" fill="#f4f7f9" stroke="#cedee5"/>
+<use href="#flow-icon-browser" x="86" y="149" stroke="#00765f"/>
+<text x="119" y="167" font-size="18" fill="#123543" font-weight="700" text-anchor="start">Offline HTML</text>
+<text x="86" y="193" font-size="16" fill="#00765f" font-weight="600" text-anchor="start">demo/index.html</text>
+<text x="86" y="217" font-size="16" fill="#385463" font-weight="400" text-anchor="start">Tours and simulation run in</text>
+<text x="86" y="239" font-size="16" fill="#385463" font-weight="400" text-anchor="start">your browser without Docker.</text>
+<text x="86" y="263" font-size="16" fill="#00765f" font-weight="650" text-anchor="start">Choose a live demo</text>
+<path d="M247 257H375" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+</g>
+<g id="flow-setup">
+<rect x="380" y="134" width="590" height="46" rx="11" fill="#e6f7f2" stroke="#b2dccf"/>
+<text x="395" y="163" font-size="16" fill="#00765f" font-weight="700" text-anchor="start" font-family="Consolas, monospace">docker compose up</text>
+<path d="M574 157H599" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<text x="615" y="163" font-size="16" fill="#123543" font-weight="600" text-anchor="start">Create tables</text>
+<path d="M733 157H758" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<text x="775" y="163" font-size="16" fill="#123543" font-weight="600" text-anchor="start">Load sample data</text>
+<path d="M519 180V195" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<path d="M831 180V195" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+</g>
+<g id="flow-live">
+<rect x="380" y="200" width="279" height="77" rx="11" fill="#fff" stroke="#cddde3"/>
+<use href="#flow-icon-gateway" x="396" y="213" stroke="#00765f"/>
+<text x="429" y="231" font-size="18" fill="#123543" font-weight="700" text-anchor="start">Demo gateway · 8090</text>
+<text x="396" y="258" font-size="16" fill="#385463" font-weight="400" text-anchor="start">Use a private test database.</text>
+</g>
+<g id="flow-direct">
+<rect x="691" y="200" width="279" height="77" rx="11" fill="#fff" stroke="#cddde3"/>
+<use href="#flow-icon-db" x="707" y="213" stroke="#00765f"/>
+<text x="740" y="231" font-size="18" fill="#123543" font-weight="700" text-anchor="start">Direct API access</text>
+<text x="707" y="258" font-size="16" fill="#385463" font-weight="400" text-anchor="start">Use a persistent database.</text>
+</g>
+</g>
+<g id="flow-engines">
+<g id="flow-step-2">
+<circle cx="32" cy="306" r="16" fill="#00765f"/>
+<text x="32" y="311.5" font-size="15" fill="#fff" font-weight="700" text-anchor="middle">02</text>
+<text x="70" y="312" font-size="19" fill="#123543" font-weight="700" text-anchor="start">Select one engine</text>
+</g>
+<path d="M519 277V305M831 277V296Q831 305 822 305H298Q288 305 288 315V323" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<path d="M752 305V323" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<circle cx="519" cy="305" r="3.8" fill="#00765f"/>
+<circle cx="752" cy="305" r="3.8" fill="#00765f"/>
+<g id="flow-traditional">
+<rect x="70" y="329" width="435" height="99" rx="11" fill="#f1f7fe" stroke="#bbd4ed"/>
+<text x="87" y="360" font-size="20" fill="#17528e" font-weight="700" text-anchor="start">Traditional</text>
+<text x="488" y="359" font-size="15" fill="#17528e" font-weight="600" text-anchor="end">Demo /    ·    API 8000 by default</text>
+<text x="87" y="389" font-size="16" fill="#385463" font-weight="400" text-anchor="start">Laravel starts for each request.</text>
+<text x="87" y="411" font-size="16" fill="#385463" font-weight="400" text-anchor="start">Billing processes one wallet group at a time.</text>
+</g>
+<g id="flow-tpe">
+<rect x="535" y="329" width="435" height="99" rx="11" fill="#f7f3fd" stroke="#d9c6ef"/>
+<text x="552" y="360" font-size="20" fill="#6234a3" font-weight="700" text-anchor="start">TPE</text>
+<text x="953" y="359" font-size="15" fill="#6234a3" font-weight="600" text-anchor="end">Demo /tpe/    ·    API 8001 optional</text>
+<text x="552" y="389" font-size="16" fill="#385463" font-weight="400" text-anchor="start">PHP workers keep Laravel ready between requests.</text>
+<text x="552" y="411" font-size="16" fill="#385463" font-weight="400" text-anchor="start">Billing runs one or two groups as traffic allows.</text>
+</g>
+</g>
+<g id="flow-inputs">
+<g id="flow-step-3">
+<circle cx="32" cy="460" r="16" fill="#00765f"/>
+<text x="32" y="465.5" font-size="15" fill="#fff" font-weight="700" text-anchor="middle">03</text>
+<text x="70" y="466" font-size="19" fill="#123543" font-weight="700" text-anchor="start">Start work</text>
+</g>
+<path d="M288 428V469M752 428V469M212 469H829" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M212 469V481" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<path d="M512 469V481" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<path d="M829 469V481" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<circle cx="288" cy="469" r="3.7" fill="#00765f"/>
+<circle cx="752" cy="469" r="3.7" fill="#00765f"/>
+<text x="520" y="456" font-size="15" fill="#00765f" font-weight="600" text-anchor="middle">Either engine handles both payments and billing</text>
+<g id="flow-http">
+<rect x="70" y="486" width="284" height="136" rx="11" fill="#fff" stroke="#bed9d5"/>
+<use href="#flow-icon-wallet" x="86" y="500" stroke="#00765f"/>
+<text x="119" y="517" font-size="18" fill="#123543" font-weight="700" text-anchor="start">HTTP payment</text>
+<rect x="86" y="532" width="95" height="25" rx="6" fill="#e3f5ef" stroke="none"/>
+<text x="133.5" y="550" font-size="15" fill="#00765f" font-weight="650" text-anchor="middle">Charge</text>
+<rect x="190" y="532" width="90" height="25" rx="6" fill="#e3f5ef" stroke="none"/>
+<text x="235.0" y="550" font-size="15" fill="#00765f" font-weight="650" text-anchor="middle">Top-up</text>
+<text x="86" y="583" font-size="16" fill="#385463" font-weight="400" text-anchor="start">Check the amount in cents</text>
+<text x="86" y="605" font-size="16" fill="#385463" font-weight="400" text-anchor="start">and the optional retry key.</text>
+</g>
+<g id="flow-status">
+<rect x="379" y="486" width="267" height="136" rx="11" fill="#f5f8fa" stroke="#d4e0e6"/>
+<use href="#flow-icon-order" x="395" y="500" stroke="#00765f"/>
+<text x="428" y="517" font-size="18" fill="#123543" font-weight="700" text-anchor="start">Order status</text>
+<text x="395" y="548" font-size="16" fill="#385463" font-weight="600" text-anchor="start">Ordered or problem</text>
+<text x="630" y="548" font-size="15" fill="#385463" font-weight="500" text-anchor="end">Wait</text>
+<path d="M396 561H629" fill="none" stroke="#d2dfe5" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="395" y="585" font-size="16" fill="#00765f" font-weight="700" text-anchor="start">Arrived and unbilled</text>
+<text x="395" y="606" font-size="15" fill="#00765f" font-weight="400" text-anchor="start">Eligible for an invoice</text>
+<path d="M646 579H684" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+</g>
+<g id="flow-schedule">
+<rect x="689" y="486" width="281" height="136" rx="11" fill="#fff" stroke="#cddde3"/>
+<use href="#flow-icon-clock" x="705" y="499" stroke="#00765f"/>
+<text x="738" y="517" font-size="18" fill="#123543" font-weight="700" text-anchor="start">Invoice command</text>
+<text x="705" y="544" font-size="15" fill="#385463" font-weight="400" text-anchor="start">Manual · Bill now</text>
+<text x="705" y="566" font-size="15" fill="#385463" font-weight="400" text-anchor="start">Weekly · Monday 08:00 in Vilnius</text>
+<text x="705" y="588" font-size="15" fill="#385463" font-weight="400" text-anchor="start">Check every 5 min with a run lock.</text>
+<text x="705" y="610" font-size="15" fill="#385463" font-weight="400" text-anchor="start">Scan up to 500 wallets per page.</text>
+</g>
+</g>
+<g id="flow-transactions">
+<g id="flow-step-4">
+<circle cx="32" cy="675" r="16" fill="#00765f"/>
+<text x="32" y="680.5" font-size="15" fill="#fff" font-weight="700" text-anchor="middle">04</text>
+</g>
+<path d="M212 622V643" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<path d="M829 622V643" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<rect x="70" y="649" width="900" height="72" rx="11" fill="#e4f6f0" stroke="#aedbce"/>
+<use href="#flow-icon-lock" x="87" y="660" stroke="#00765f"/>
+<text x="120" y="678" font-size="18" fill="#00765f" font-weight="700" text-anchor="start">Lock wallets before changing balances</text>
+<text x="87" y="705" font-size="16" fill="#385463" font-weight="400" text-anchor="start">A payment locks one wallet. Weekly billing locks up to 100 in ID order and revisits busy wallets later.</text>
+<path d="M212 721V742" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<path d="M829 721V742" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<g id="flow-receipt">
+<rect x="70" y="748" width="284" height="98" rx="11" fill="#fff" stroke="#cddde3"/>
+<use href="#flow-icon-key" x="86" y="761" stroke="#00765f"/>
+<text x="119" y="779" font-size="18" fill="#123543" font-weight="700" text-anchor="start">Check the retry key</text>
+<text x="86" y="806" font-size="16" fill="#385463" font-weight="400" text-anchor="start">Look up the saved receipt</text>
+<text x="86" y="828" font-size="16" fill="#385463" font-weight="400" text-anchor="start">for this customer and key.</text>
+</g>
+<path d="M355 797H392" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<g id="flow-replay">
+<rect x="397" y="748" width="264" height="98" rx="11" fill="#f4f7fa" stroke="#cfdce3"/>
+<text x="413" y="779" font-size="18" fill="#123543" font-weight="700" text-anchor="start">Saved key · no write</text>
+<text x="413" y="806" font-size="16" fill="#385463" font-weight="400" text-anchor="start">Same request → saved reply</text>
+<text x="413" y="828" font-size="16" fill="#385463" font-weight="400" text-anchor="start">Changed request → 409</text>
+</g>
+<g id="flow-issue">
+<rect x="689" y="748" width="281" height="98" rx="11" fill="#fff" stroke="#cddde3"/>
+<use href="#flow-icon-bill" x="705" y="761" stroke="#00765f"/>
+<text x="738" y="779" font-size="18" fill="#123543" font-weight="700" text-anchor="start">Issue invoices</text>
+<text x="705" y="806" font-size="16" fill="#385463" font-weight="400" text-anchor="start">Group orders by customer.</text>
+<text x="705" y="828" font-size="16" fill="#385463" font-weight="400" text-anchor="start">Check ownership and totals.</text>
+</g>
+<path d="M212 846V869H476" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M212 869V887" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<path d="M476 869V887" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<rect x="265" y="856" width="158" height="26" rx="11" fill="#fff" stroke="none"/>
+<text x="344" y="874" font-size="15" fill="#00765f" font-weight="600" text-anchor="middle">New key or no key</text>
+<path d="M829 846V887" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<g id="flow-charge">
+<rect x="70" y="893" width="252" height="95" rx="11" fill="#fff" stroke="#cddde3"/>
+<text x="86" y="924" font-size="18" fill="#123543" font-weight="700" text-anchor="start">Charge</text>
+<text x="86" y="951" font-size="16" fill="#385463" font-weight="400" text-anchor="start">Debit if funds cover it.</text>
+<text x="86" y="973" font-size="16" fill="#385463" font-weight="400" text-anchor="start">Otherwise decline · 409</text>
+</g>
+<g id="flow-topup">
+<rect x="357" y="893" width="238" height="95" rx="11" fill="#fff" stroke="#cddde3"/>
+<text x="373" y="924" font-size="18" fill="#123543" font-weight="700" text-anchor="start">Top-up</text>
+<text x="373" y="951" font-size="16" fill="#385463" font-weight="400" text-anchor="start">Credit the wallet, then</text>
+<text x="373" y="973" font-size="16" fill="#385463" font-weight="400" text-anchor="start">check unpaid invoices.</text>
+</g>
+<path d="M596 941H638" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<g id="flow-settle">
+<rect x="643" y="893" width="327" height="95" rx="11" fill="#fff" stroke="#cddde3"/>
+<text x="659" y="924" font-size="18" fill="#123543" font-weight="700" text-anchor="start">Settle oldest first</text>
+<text x="659" y="951" font-size="16" fill="#385463" font-weight="400" text-anchor="start">Pay each invoice in full. At the first</text>
+<text x="659" y="973" font-size="16" fill="#385463" font-weight="400" text-anchor="start">shortfall, leave the rest open.</text>
+</g>
+</g>
+<g id="flow-commit-and-recovery">
+<g id="flow-step-5">
+<circle cx="32" cy="1048" r="16" fill="#00765f"/>
+<text x="32" y="1053.5" font-size="15" fill="#fff" font-weight="700" text-anchor="middle">05</text>
+</g>
+<path d="M196 988V1010" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<path d="M807 988V1010" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<rect x="70" y="1016" width="900" height="95" rx="13" fill="#123543" stroke="none"/>
+<use href="#flow-icon-db" x="88" y="1030" stroke="#83e3c9"/>
+<text x="124" y="1048" font-size="19" fill="white" font-weight="700" text-anchor="start">Save each payment or billing group in one transaction</text>
+<text x="89" y="1075" font-size="16" fill="#f1fafa" font-weight="400" text-anchor="start">Balance and journal entries   ·   Invoice links and payments   ·   Saved response for a keyed request</text>
+<text x="89" y="1097" font-size="15" fill="#bce3dd" font-weight="400" text-anchor="start">PostgreSQL saves all changes or rolls them back. A successful payment returns HTTP 200 after commit.</text>
+<path d="M212 1111V1136" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<path d="M520 1111V1136" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<path d="M826 1111V1136" fill="none" stroke="#ad263a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-retry)" stroke-dasharray="6 5"/>
+<g id="flow-lost-reply">
+<rect x="70" y="1142" width="284" height="127" rx="11" fill="#fff5f6" stroke="#ebc4cb"/>
+<use href="#flow-icon-retry" x="86" y="1155" stroke="#ad263a"/>
+<text x="119" y="1173" font-size="18" fill="#ad263a" font-weight="700" text-anchor="start">Lost payment reply?</text>
+<text x="86" y="1200" font-size="15" fill="#385463" font-weight="400" text-anchor="start">Retry on the same warehouse</text>
+<text x="86" y="1222" font-size="15" fill="#385463" font-weight="400" text-anchor="start">with the original key. Check</text>
+<text x="86" y="1244" font-size="15" fill="#385463" font-weight="400" text-anchor="start">unkeyed results before retrying.</text>
+</g>
+<g id="flow-checkpoint">
+<rect x="378" y="1142" width="284" height="127" rx="11" fill="#ecf9f4" stroke="#b1ddce"/>
+<use href="#flow-icon-done" x="394" y="1155" stroke="#00765f"/>
+<text x="427" y="1173" font-size="18" fill="#00765f" font-weight="700" text-anchor="start">Weekly checkpoint</text>
+<text x="394" y="1200" font-size="15" fill="#385463" font-weight="400" text-anchor="start">After workers finish, save failed</text>
+<text x="394" y="1222" font-size="15" fill="#385463" font-weight="400" text-anchor="start">customer IDs for retry. An empty</text>
+<text x="394" y="1244" font-size="15" fill="#385463" font-weight="400" text-anchor="start">list marks the week complete.</text>
+</g>
+<g id="flow-interrupted">
+<rect x="686" y="1142" width="284" height="127" rx="11" fill="#fff5f6" stroke="#ebc4cb"/>
+<use href="#flow-icon-retry" x="702" y="1155" stroke="#ad263a"/>
+<text x="735" y="1173" font-size="18" fill="#ad263a" font-weight="700" text-anchor="start">Interrupted run?</text>
+<text x="702" y="1200" font-size="15" fill="#385463" font-weight="400" text-anchor="start">Without a checkpoint the next</text>
+<text x="702" y="1222" font-size="15" fill="#385463" font-weight="400" text-anchor="start">check rescans. Orders already</text>
+<text x="702" y="1244" font-size="15" fill="#385463" font-weight="400" text-anchor="start">billed stay linked to their invoices.</text>
+</g>
+<path d="M70 1205H64Q55 1205 55 1196V576Q55 567 64 567H67" fill="none" stroke="#ad263a" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-retry)" stroke-dasharray="6 5"/>
+<path d="M970 1205H976Q985 1205 985 1196V576Q985 567 976 567H973" fill="none" stroke="#ad263a" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-retry)" stroke-dasharray="6 5"/>
+</g>
+<g id="flow-read-and-check">
+<g id="flow-step-6">
+<circle cx="32" cy="1302" r="16" fill="#00765f"/>
+<text x="32" y="1307.5" font-size="15" fill="#fff" font-weight="700" text-anchor="middle">06</text>
+<text x="70" y="1308" font-size="19" fill="#123543" font-weight="700" text-anchor="start">Read and verify</text>
+</g>
+<path d="M674 1111V1302" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M674 1302H295Q286 1302 286 1311V1323" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<path d="M674 1302H744Q753 1302 753 1311V1323" fill="none" stroke="#00765f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#flow-go)"/>
+<g id="flow-history">
+<rect x="70" y="1329" width="435" height="98" rx="11" fill="#fff" stroke="#cddde3"/>
+<use href="#flow-icon-report" x="86" y="1342" stroke="#00765f"/>
+<text x="119" y="1360" font-size="18" fill="#123543" font-weight="700" text-anchor="start">Customer history</text>
+<text x="86" y="1387" font-size="16" fill="#385463" font-weight="400" text-anchor="start">GET /clients/{id} returns balance and invoices.</text>
+<text x="86" y="1409" font-size="16" fill="#385463" font-weight="400" text-anchor="start">The demo also shows SQL, progress and timings.</text>
+</g>
+<g id="flow-reconciliation">
+<rect x="535" y="1329" width="435" height="98" rx="11" fill="#fff" stroke="#cddde3"/>
+<use href="#flow-icon-done" x="551" y="1342" stroke="#00765f"/>
+<text x="584" y="1360" font-size="18" fill="#123543" font-weight="700" text-anchor="start">Daily audit · 03:00 in Vilnius</text>
+<text x="551" y="1387" font-size="16" fill="#385463" font-weight="400" text-anchor="start">Compare balances, journal entries and invoices.</text>
+<text x="551" y="1409" font-size="16" fill="#385463" font-weight="400" text-anchor="start">Report discrepancies without rewriting history.</text>
+</g>
+</g>
+</svg>

@@ -1,13 +1,23 @@
 #!/bin/sh
 set -eu
 umask 077
+test "$APP_ENV" = local && test "$DB_HOST" = sandbox && test "$DB_DATABASE" = fixtures || exit 1
+case "${TPE_DEMO:-0}" in
+    0) ;;
+    1) test -f /opt/tpe-runtime/worker.php ;;
+    *) exit 1 ;;
+esac
 APP_KEY=$(php -r 'echo "base64:".base64_encode(random_bytes(32));')
 export APP_KEY
 php artisan migrate --force --no-interaction
 # Only the HTML controller is published. Concurrent Laravel requests stay inside this container.
 # Separate sockets keep both charges from queueing behind one PHP worker.
 if [ "${TPE_DEMO:-0}" = 1 ]; then
-    test -f /opt/tpe-runtime/worker.php
+    # Every private TPE session is cloned from this template.
+    php -r '
+        require "docker/verify-layout.php";
+        verifyLeanLayout(new PDO("pgsql:host=sandbox;dbname=fixtures", "presenter", getenv("DB_PASSWORD")));
+    '
     # Each permanent listener loads Laravel once. Avoid a separate shared
     # opcode cache per process. Short-lived load workers keep their settings.
     for port in 8081 8082; do

@@ -4,3 +4,17 @@ artisan text eol=lf
 Dockerfile text eol=lf
 demo/index.html text eol=lf
 demo/*.conf text eol=lf
+
+# git archive produces the reviewer distribution. The Git checkout retains the suites.
+.gitattributes export-ignore
+.gitignore export-ignore
+/.github export-ignore
+/agents export-ignore
+/docs/agents export-ignore
+/scripts export-ignore
+/stacks/*/agents export-ignore
+/stacks/*/tests export-ignore
+/stacks/*/phpunit.xml export-ignore
+/stacks/*/scripts/*.php export-ignore
+/stacks/*/scripts/*.sh export-ignore
+/stacks/*/scripts/*.py export-ignore

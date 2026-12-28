@@ -22,7 +22,37 @@ function callDemo(string $path, string $id = '', ?array $input = null, int $stat
     ]]);
     $raw = file_get_contents($origin.$path, false, $ctx);
     check((int) explode(' ', $http_response_header[0])[1] === $status, "$path expected $status");
+    if ($from === 'null') {
+        check(in_array('Access-Control-Allow-Origin: null', $http_response_header, true) === ($path === '/ready'),
+            'standalone HTML can read readiness only');
+    }
     return $input === null ? $raw : json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
+}
+
+function checkTpeFixture(string $id, bool $weekly = false): void
+{
+    if (getenv('TPE_DEMO') !== '1') {
+        return;
+    }
+    check((bool) preg_match('/\A[0-9a-f]{32}\z/', $id), 'fixture session ID');
+    $dsn = $weekly ? 'pgsql:host=weekly-db;dbname=weekly_' : 'pgsql:host=sandbox;dbname=demo_';
+    $db = new PDO($dsn.$id, 'presenter', getenv('DB_PASSWORD'));
+    check((bool) $db->query("SELECT position('tpe.guard_keys' in prosrc) > 0
+        FROM pg_proc WHERE oid = 'public.guard_invoice_links()'::regprocedure")->fetchColumn(),
+        'TPE invoice guard installed in '.($weekly ? 'weekly fixture' : 'interactive session'));
+    check((bool) $db->query("SELECT to_regclass('invoice_lines') IS NOT NULL AND to_regclass('arrival_hints') IS NOT NULL")->fetchColumn(), 'history and discovery tables present');
+    if ($weekly) {
+        check((bool) $db->query("SELECT current_setting('fsync') = 'on'
+            AND current_setting('synchronous_commit') = 'on' AND current_setting('full_page_writes') = 'on'
+            AND current_setting('wal_compression') = 'lz4'
+            AND current_setting('wal_init_zero') = 'off' AND current_setting('wal_sync_method') = 'fdatasync'
+            AND pg_size_bytes(current_setting('backend_flush_after')) = 256 * 1024
+            AND pg_size_bytes(current_setting('bgwriter_flush_after')) = 256 * 1024
+            AND pg_size_bytes(current_setting('shared_buffers')) = 96 * 1024 * 1024
+            AND pg_size_bytes(current_setting('max_wal_size')) = 3::bigint * 1024 * 1024 * 1024
+            AND pg_size_bytes(current_setting('wal_segment_size')) = 16 * 1024 * 1024")->fetchColumn(),
+            'durable weekly PostgreSQL settings');
+    }
 }
 
 function checkWorkers(int $expected): void
@@ -50,6 +80,7 @@ function weeklyLoad(bool $full = false): void
             check($run['state'] === 'running' && in_array($run['phase'], ['queued', 'preparing', 'seeding'], true),
                 'unexpected weekly phase '.$run['phase']);
         } while ($run['phase'] !== 'seeding');
+        checkTpeFixture($id, weekly: true);
         if (! $full) {
             check(callDemo('/cancel', $id, [])['ok'] === true, 'weekly cancellation accepted');
         }
@@ -82,7 +113,7 @@ function weeklyLoad(bool $full = false): void
                 && $run['latency'] === ['p50' => $times[4999], 'p95' => $times[9499], 'p99' => $times[9899]],
                 'weekly latency percentiles and slowest request');
             foreach ([$run['examples']['charge'], $run['examples']['top-up'], $run['sample']] as $op) {
-                $lockMs = array_column($op['events'], 'ms', 'label')['Lock wallets in client order'];
+                $lockMs = array_column($op['events'], 'ms', 'label')[getenv('TPE_DEMO') === '1' ? 'Lock the client wallet' : 'Lock wallets in client order'];
                 check(is_numeric($run['wallet_query_max_ms']) && $run['wallet_query_max_ms'] >= $lockMs,
                     'weekly maximum includes the example wallet query');
                 $reply = json_decode($op['body'], true, flags: JSON_THROW_ON_ERROR);
@@ -209,9 +240,10 @@ function serverLoad(string $kind, string $balance, bool $cancel = false): void
         $times = $run['latencies'];
         check($ms > 0 && $run['elapsed_ms'] > 0 && count($times) === $sent && min($times) > 0, 'all HTTP timings');
         $sample = $run['sample'];
-    check(in_array('Traditional · cached configuration · fresh database connection',
-        array_column($sample['events'], 'label'), true) === (getenv('TPE_DEMO') !== '1'),
-        'private load worker configuration');
+        $worker = getenv('TPE_DEMO') === '1'
+            ? 'TPE · resident Laravel worker · original billing core'
+            : 'Traditional · cached configuration · fresh database connection';
+        check(in_array($worker, array_column($sample['events'], 'label'), true), 'private load worker');
         check($sample['status'] === 200 && $sample['kernel_ms'] > 0
             && abs($sample['ms'] - max($times)) < 0.001
             && in_array('COMMIT', array_column($sample['events'], 'label'), true), 'slowest HTTP trace');
@@ -247,7 +279,8 @@ function checkDecisionGuide(string $offline, string $live): void
             }
         }
     }
-    check(isset($tpe['switch'], $tpe['tpe-priority'], $tpe['tpe-core']), 'engine choices live in TPE decisions');
+    check(isset($tpe['switch'], $tpe['tpe-priority'], $tpe['tpe-core'], $tpe['tpe-storage'],
+        $tpe['tpe-recovery'], $tpe['tpe-debt'], $tpe['tpe-mix']), 'engine choices live in TPE decisions');
     foreach ($byKey as $item) {
         foreach ($item['related'] as $key) {
             check(isset($byKey[$key]), "related decision $key");
@@ -271,21 +304,39 @@ if ($profile === 'traditional') {
     $cache = '/srv/warehouse/storage/framework/demo-http.php';
     check(is_file($cache) && (fileperms($cache) & 0077) === 0, 'private configuration file');
 }
+if ($profile === 'optimized') {
+    check(getenv('TPE_WEEKLY') === '1' && getenv('TPE_WEEKLY_WORKERS') === '2'
+        && getenv('TPE_GUARD_KEYS') === '1' && getenv('TPE_PACED_HTTP') === '1', 'TPE demo settings');
+}
 foreach ([callDemo('/ready?stack=1'), callDemo('/ready', from: 'null')] as $probe) {
     check(json_decode($probe, true) === ['demo' => 'warehouse-billing', 'stack' => $profile], 'read-only stack discovery');
 }
 callDemo('/start', input: [], status: 403, from: 'null');
 $offline = callDemo('/offline');
-check(str_contains($live, 'window.DB_LIVE=true'), 'live page');
+check(str_contains($live, 'window.DB_LIVE=true;window.DB_STACK="'.$profile.'"'), 'live engine');
+$report = callDemo('/comparison');
+check(substr_count($report, '<tr data-key=') === 4 * 49
+    && ! str_contains($report, 'window.DB_LIVE'), 'direct report has all four workloads');
 check(! str_contains($offline, 'window.DB_LIVE=true'), 'offline page');
 check(str_contains($offline, "pre('docker compose up')")
     && str_contains($offline, 'docker compose -f compose.dual.yaml up --build'), 'standalone setup commands');
 foreach ([$live, $offline] as $page) {
     check(str_contains($page, 'id="what-tpe"') && str_contains($page, 'Theoretical Performance Engine'), 'TPE guide');
-    check(str_contains($page, 'id="stack-toggle"') && str_contains($page, 'data-stack="optimized"')
-        && str_contains($page, 'data-stack="traditional"'), 'live choices on both pages');
+    check(str_contains($page, 'id="stack-toggle" role="group" aria-label="Live billing engine" hidden')
+        && str_contains($page, "('#stack-toggle').hidden=!live;")
+        && str_contains($page, 'data-stack="optimized"') && str_contains($page, 'data-stack="traditional"'),
+        'only the live controller reveals the engine selector');
     check(str_contains($page, 'id="offline-demo"') && str_contains($page, 'id="live-demo"'), 'both demo modes');
     check(str_contains($page, 'id="tour-progress"'), 'recorded tour progress');
+    check(str_contains($page, 'data-scope="about">What is TPE?</button>')
+        && str_contains($page, 'data-scope="map">Project map</button>')
+        && str_contains($page, 'data-scope="shared">Shared decisions</button>')
+        && str_contains($page, 'data-scope="tpe">TPE decisions</button>'), 'four guide views');
+    check(substr_count($page, '<tr data-key=') === 4 * 49
+        && str_contains($page, 'id="diff-source"') && str_contains($page, 'diff --git Traditional/')
+        && str_contains($page, 'id="project-files"') && str_contains($page, 'id="system-flow"')
+        && str_contains($page, 'id="project-map" aria-haspopup="dialog">Project map</button>') && str_contains($page, 'data-view="process"'),
+        'self-contained project map and end-to-end flow');
 }
 checkDecisionGuide($offline, $live);
 callDemo('/clients/1', status: 404);
@@ -294,8 +345,10 @@ callDemo('/play', input: [], status: 409);
 $a = callDemo('/start', input: [])['session'];
 $b = callDemo('/start', input: [])['session'];
 check($a !== $b, 'independent sessions');
+checkTpeFixture($a);
 callDemo('/status', $a, [], 403, 'https://example.invalid');
 check(callDemo('/status', $a, []) === ['active' => true], 'session online');
+check(callDemo('/status', $a, ['withStack' => true]) === ['active' => true, 'stack' => $profile], 'live identity');
 check(callDemo('/status', '', []) === ['active' => false], 'missing session stays offline');
 $play = fn (array $input) => callDemo('/play', $a, $input);
 $setup = ['do' => 'setup', 'example' => true];
@@ -312,9 +365,15 @@ check($broken['reply']['http'] === 503 && $broken['state']['clients'][1]['balanc
 $paid = $play($credit);
 check($paid['reply']['http'] === 200 && $paid['reply']['body']['balance'] === '0.00', 'credit and settlement');
 check(in_array('COMMIT', array_column($paid['trace'][0]['events'], 'label'), true), 'commit in HTTP trace');
-check(in_array('Traditional · cached configuration · fresh database connection',
-    array_column($paid['trace'][0]['events'], 'label'), true) === ($profile === 'traditional'),
-    'interactive worker configuration');
+$trace = array_column($paid['trace'][0]['events'], 'label');
+if ($profile === 'optimized') {
+    check(in_array('TPE · resident Laravel worker · original billing core', $trace, true)
+        && in_array('Lock the client wallet', $trace, true) && in_array('Check saved reply', $trace, true)
+        && in_array('Save reply', $trace, true), 'resident worker records wallet lock, receipt read and receipt write');
+} else {
+    check(in_array('Traditional · cached configuration · fresh database connection', $trace, true),
+        'interactive Traditional worker');
+}
 $again = $play($credit);
 check($paid['trace'][0]['body'] === $again['trace'][0]['body'] && $paid['state'] === $again['state'], 'exact replay');
 check(! $play(['do' => 'books'])['reply']['violations'], 'reconciliation');

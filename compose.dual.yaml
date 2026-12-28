@@ -1,5 +1,5 @@
 # Two local controllers and separate databases. Each side can be stopped independently.
-name: warehouse-compare
+name: warehouse-review-demo
 services:
   gateway:
     image: nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
@@ -34,10 +34,12 @@ services:
   demo:
     networks: [playground, blue]
     build:
-      context: .
+      context: ./stacks/traditional
       target: playground
     init: true
     command: ["sh", "demo/start.sh"]
+    volumes:
+      - ./demo:/srv/warehouse/demo:ro
     environment:
       APP_ENV: local
       DB_HOST: sandbox
@@ -78,6 +80,35 @@ services:
 
   tpe-weekly-db:
     image: postgres:17-bookworm
+    # Same durable settings as the persistent API.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=96MB
+      - -c
+      - wal_buffers=4MB
+      - -c
+      - wal_compression=lz4
+      - -c
+      - backend_flush_after=256kB
+      - -c
+      - bgwriter_flush_after=256kB
+      - -c
+      - bgwriter_delay=40ms
+      - -c
+      - bgwriter_lru_maxpages=256
+      - -c
+      - max_wal_size=3GB
+      - -c
+      - wal_init_zero=off
+      - -c
+      - wal_sync_method=fdatasync
+      - -c
+      - synchronous_commit=on
+      - -c
+      - fsync=on
+      - -c
+      - full_page_writes=on
     networks:
       resident:
         aliases: [weekly-db]
@@ -97,10 +128,12 @@ services:
   tpe-demo:
     networks: [resident, purple]
     build:
-      context: .
+      context: ./stacks/tpe
       target: optimized_demo
     init: true
     command: ["sh", "demo/start.sh"]
+    volumes:
+      - ./demo:/srv/warehouse/demo:ro
     environment:
       APP_ENV: local
       DB_HOST: sandbox
@@ -109,7 +142,9 @@ services:
       DB_PASSWORD: local-demo-only
       TPE_DEMO: "1"
       TPE_WEEKLY: "1"
-      TPE_WEEKLY_WORKERS: "${TPE_WEEKLY_WORKERS:-5}"
+      TPE_WEEKLY_WORKERS: "2"
+      TPE_GUARD_KEYS: "1"
+      TPE_PACED_HTTP: "1"
       PGCONNECT_TIMEOUT: "4"
     depends_on:
       tpe-sandbox:

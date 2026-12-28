@@ -1,0 +1,110 @@
+name: warehouse-tpe-review
+
+# All PHP services share a build context and immutable image layers.
+x-runtime: &runtime
+  build: .
+  init: true
+  restart: unless-stopped
+  logging: &logging
+    driver: json-file
+    options: {max-size: 10m, max-file: "3"}
+  environment: &env
+    APP_ENV: local
+    APP_KEY_FILE: /var/lib/billing/app.key
+    TPE_WEEKLY: "1"
+    TPE_WEEKLY_WORKERS: "2"
+    TPE_GUARD_KEYS: "1"
+    TPE_PACED_HTTP: "1"
+    PGCONNECT_TIMEOUT: "4"
+    DB_HOST: db
+    DB_PORT: 5432
+    DB_DATABASE: warehouse
+    DB_USERNAME: warehouse
+    DB_PASSWORD: local-demo-password
+  volumes:
+    - app_state:/var/lib/billing
+
+services:
+  db:
+    image: postgres:17-bookworm
+    command:
+      - postgres
+      - -c
+      - shared_buffers=96MB
+      - -c
+      - wal_buffers=4MB
+      - -c
+      - wal_compression=lz4
+      - -c
+      - backend_flush_after=256kB
+      - -c
+      - bgwriter_flush_after=256kB
+      - -c
+      - bgwriter_delay=40ms
+      - -c
+      - bgwriter_lru_maxpages=256
+      - -c
+      - max_wal_size=3GB
+      - -c
+      - wal_init_zero=off
+      - -c
+      - wal_sync_method=fdatasync
+      - -c
+      - synchronous_commit=on
+      - -c
+      - fsync=on
+      - -c
+      - full_page_writes=on
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_DB: warehouse
+      POSTGRES_USER: warehouse
+      POSTGRES_PASSWORD: local-demo-password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "warehouse", "-d", "warehouse"]
+      interval: 2s
+      timeout: 4s
+      retries: 45
+
+  setup:
+    <<: *runtime
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["sh", "docker/setup.sh"]
+    restart: "no"
+
+  app:
+    <<: *runtime
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      <<: *env
+      TPE_WORKERS: "5"
+    stop_signal: SIGQUIT
+    stop_grace_period: 75s
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    ports:
+      - "127.0.0.1:${BILLING_PORT:-8001}:8000"
+    healthcheck:
+      test: ["CMD", "php", "/opt/tpe-runtime/health.php"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 4s
+
+  scheduler:
+    <<: *runtime
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    command: ["php", "artisan", "schedule:work"]
+
+volumes:
+  pgdata:
+  app_state:

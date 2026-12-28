@@ -8,13 +8,23 @@ const openLiveLoad = (() => {
     };
     const clockText = ms => (ms / 1000).toFixed(2)+' s';
     const metric = (name, value) => `<div class="fact"><span><small>${name}</small><b>${esc(value)}</b></span></div>`;
+    const percentiles = [50, 95, 99];
+    function latencySummary(samples) {
+        samples.sort((a,b) => a-b);
+        const ranks = samples.length === 10000 ? [...percentiles, 99.9] : percentiles;
+        return ranks.map(p => {
+            const ms = samples[Math.ceil(samples.length*p/100)-1];
+            return metric('p'+p, ms.toFixed(2)+' ms');
+        }).join('');
+    }
     const style = document.createElement('style');
     style.textContent = `
         #live-load fieldset{margin:0;padding:0;border:0;min-width:0}
         #live-load .sizes{margin:12px 0}
         #live-load .line{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
-        #live-load progress{width:100%;height:12px;accent-color:#7048c6;margin:6px 0}
+        #live-load progress{width:100%;height:12px;accent-color:var(--${pageStack === 'optimized' ? 'tpe' : 'traditional'});margin:6px 0}
         #live-load .facts{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+        #live-load .latency:has(.fact:nth-child(4)){grid-template-columns:repeat(4,minmax(0,1fr))}
         #live-load .fact{padding:7px;overflow-wrap:anywhere}
         #live-load .fact b{font-size:clamp(12px,3vw,15px)}
         #live-load .stop{padding:5px 9px;background:#ffede1;color:#953d1b}
@@ -31,7 +41,7 @@ const openLiveLoad = (() => {
         #live-load.weekly > .why-links{display:none}
         #live-load.weekly .elapsed{font-size:13px;color:var(--ink)}
         #live-load .counters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;font-size:13px}
-        #live-load .counters progress{display:block;accent-color:var(--teal)}
+        #live-load .counters progress{display:block}
         #live-load .run .line .mark,#live-load .counters .mark{vertical-align:middle;margin-right:6px}
         #live-load .coverage,#live-load .posting{margin:10px 0 0;padding:7px 10px;background:#eff5f6;border-radius:6px;font-size:13px}
         #live-load .coverage.ok{color:var(--teal);background:var(--soft)}
@@ -39,7 +49,7 @@ const openLiveLoad = (() => {
         @media(max-width:480px){
             #live-load .counters{grid-template-columns:1fr;gap:4px}
             #live-load #weekly-load{gap:7px;padding:10px}
-            #live-load .reconciliation .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+            #live-load .latency:has(.fact:nth-child(4)),#live-load .reconciliation .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
         }
     `;
     document.head.append(style);
@@ -54,13 +64,13 @@ const openLiveLoad = (() => {
                 <label>${chip(['payment'])}Invoices paid <b class="paid-count"></b><progress max="150000" value="0"></progress></label>
             </div>
             <h3>HTTP latency · 4 concurrent streams</h3>
-            <div class="facts latency">${[50,95,99].map(p => metric('p'+p, '—')).join('')}</div>
+            <div class="facts latency">${percentiles.map(p => metric('p'+p, '—')).join('')}</div>
             <h3>Run times</h3>
             <div class="facts times">${['Payment window','Weekly command','Server elapsed'].map(t => metric(t, '—')).join('')}</div>
             <p class="label">The payment window runs inside the weekly command. Server elapsed includes setup and verification. Browser elapsed includes the latest progress check.</p>
             <p class="wallet-info label" hidden></p>
             <p class="coverage"></p>
-            ${whyLinks({batch:'Why 100 wallets?',query:'Why a lock wait?',browser:'Compare the timings',stop:'Why stop early?'})}
+            ${whyLinks({batch:'Why limit wallet groups?',query:'Why a lock wait?',browser:'Read the timings',stop:'Why stop early?'})}
             <h3 class="inspect-title" hidden>Backend request breakdown</h3>
             <div class="trace"></div>
             <div class="reconciliation"></div>`;
@@ -86,7 +96,9 @@ const openLiveLoad = (() => {
             const info = get('.wallet-info');
             if (Number.isInteger(r.wallets_per_transaction)) {
                 info.hidden = false;
-                info.textContent = 'Billing locks up to '+count(r.wallets_per_transaction)+' wallets per transaction.'+
+                info.textContent = 'Billing locks up to '+count(r.wallets_per_transaction)+' wallets per scheduled transaction.'+
+                    (pageStack === 'optimized'
+                        ? ' TPE can alternate two parallel groups with one solo group. Busy periods can shorten groups to 55 or 56 wallets.' : '')+
                     (Number.isFinite(r.wallet_query_max_ms)
                         ? ' Longest payment lock query '+r.wallet_query_max_ms.toFixed(2)+' ms, including any wait.' : '');
             }
@@ -96,9 +108,14 @@ const openLiveLoad = (() => {
             get('.elapsed').textContent = count(r.sent)+' / 10,000 payments · Browser elapsed '+clockText(elapsed);
             update('.orders', r.orders ?? t?.orders);
             update('.paid-count', r.paid);
-            for (const [i,p] of [50,95,99].entries()) {
-                const ms = r.latency?.['p'+p];
-                if (r.sent && Number.isFinite(ms)) get(`.latency .fact:nth-child(${i+1}) b`).textContent = ms.toFixed(2)+' ms';
+            // Progress carries three running percentiles. The final report includes every timing.
+            if (done && r.latencies?.length === r.total) {
+                get('.latency').innerHTML = latencySummary(r.latencies);
+            } else {
+                for (const [i,p] of percentiles.entries()) {
+                    const ms = r.latency?.['p'+p];
+                    if (r.sent && Number.isFinite(ms)) get(`.latency .fact:nth-child(${i+1}) b`).textContent = ms.toFixed(2)+' ms';
+                }
             }
             [r.ms, r.weekly_ms, r.elapsed_ms].forEach((ms,i) => {
                 if (Number.isFinite(ms)) get(`.times .fact:nth-child(${i+1}) b`).textContent = clockText(ms);
@@ -139,7 +156,7 @@ const openLiveLoad = (() => {
                     ${chip(['load'])}<span><b>${title}</b><small>${text}</small></span></button>`).join('')}
             </fieldset>
             ${whyLinks({weeklyload:'Why 10,000 payments?',workers:'Why four HTTP workers?',dispatch:'Why run on the server?',timing:'What counts as latency?'})}
-            ${pageStack === 'optimized' ? whyLinks({'tpe-priority':'TPE · Why adjust weekly billing during payments?'}) : ''}
+            ${pageStack === 'optimized' ? whyLinks({'tpe-priority':'Why adjust billing during payments?','tpe-storage':'What happens at commit?'}) : ''}
             <div class="run" hidden>
                 <div class="line"><span>${chip(['load'])}<b role="status"></b></span><button class="stop">Stop after batch</button></div>
                 <progress aria-label="Requests completed"></progress>
@@ -224,20 +241,18 @@ const openLiveLoad = (() => {
                     throw new Error('Incomplete payment timings. Run the scenario again.');
                 status.textContent = modes[kind][0]+' · '+(done ? 'Complete' : 'Stopped')+' · '+many(sent, 'request');
                 if (!sent) return;
-                samples.sort((a,b) => a-b);
-                const percentile = p => samples[Math.ceil(samples.length*p/100)-1].toFixed(2)+' ms';
                 const verified = done && totals.verified;
                 get('.results').innerHTML = `
                     <h3>HTTP latency · nearest rank</h3>
                     <p class="label">${report.worker_counts.length} HTTP workers · Requests per worker ${report.worker_counts.map(count).join(' / ')}</p>
-                    <div class="facts">${[50,95,99].map(p => metric('p'+p, percentile(p))).join('')}</div>
+                    <div class="facts latency">${latencySummary(samples)}</div>
                     <p class="label">Each sample times one private HTTP request to Laravel. Active server time covers dispatch. The server loop includes checks. Browser elapsed includes database setup and the final progress check.</p>
                     <h3>PostgreSQL · <span class="${verified ? 'pass' : 'warn'}">${verified ? 'Verified and reconciled' : done ? 'Verification failed' : 'Partial run · unverified'}</span></h3>
                     <div class="facts">${metric('Receipts',count(totals.receipts))}${metric('Wallet entries',count(totals.entries))}${metric('Balance','€'+totals.balance)}</div>
                     ${slowest ? `<div class="trace"><details class="execution"><summary>Slowest request · ${slowest.ms.toFixed(2)} ms</summary>${renderTrace.operation(slowest)}</details></div>` : ''}`;
             } catch (e) {
                 // Losing the progress response does not imply the server stopped.
-                // Ask the original controller to cancel once. Never resume on another stack.
+                // Ask the original controller to cancel once. Never resubmit a payment.
                 if (session && (!report || report.state === 'running')) cancel();
                 status.textContent = 'Run interrupted · unverified';
                 warning.textContent = e.message;

@@ -1,0 +1,33 @@
+Warehouse Billing  /  Verification
+
+Local Docker checks on Linux with PostgreSQL 17
+
+  Traditional    181 tests     1,546 assertions
+  TPE            227 tests     2,287 assertions
+
+Each suite includes three scale tests. Both services passed independent
+startup, migration, reconciliation and restart checks. Each demo verified
+6,000,000 orders, 150,000 paid invoices, €600,000 collected, and 10,000
+concurrent wallet payments with matching receipts and journal entries.
+
+Try it in the live demo
+
+1. Choose Bill now. Add €30 to Mantas's €50 wallet. His €80 bill closes.
+2. Select Inspect backend. Review the HTTP reply, SQL and committed rows.
+3. Choose Send again. The saved response returns without another credit.
+4. Switch engines for a fresh warehouse. Under Situations, try losing
+   a commit confirmation, then retry with the same payment key.
+
+Optional load check
+
+High load → Weekly billing runs the six-million-order exercise on disk.
+Allow several minutes and several GiB of free space. Wait for verification
+and confirmation that all payments overlapped billing. Run one engine at
+a time. The comparison in What is TPE? uses recorded continuous-rate tests
+with a different payment schedule.
+
+Source checkout
+
+The review ZIP leaves out test tools and raw logs. From a Git checkout,
+run WEEKLY_FULL=1 sh scripts/ci.sh in a POSIX shell with Docker access
+to build both services and run the complete verification.

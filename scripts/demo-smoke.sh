@@ -20,8 +20,13 @@ probe() {
 }
 probe '' traditional
 probe 'tpe/' optimized
-stack exec -T -e WEEKLY_FULL="${WEEKLY_FULL:-0}" demo php scripts/demo-smoke.php
-stack exec -T -e WEEKLY_FULL="${WEEKLY_FULL:-0}" tpe-demo php scripts/demo-smoke.php
+for base in '' 'tpe/'; do
+    stack exec -T gateway wget -qO- "http://127.0.0.1:8090/${base}comparison" | grep -iq '<title>'
+done
+# Only CI needs this script. The demo image and review ZIP need no test harness.
+for engine in demo tpe-demo; do
+    stack exec -T -w /srv/warehouse/scripts -e WEEKLY_FULL="${WEEKLY_FULL:-0}" "$engine" php < scripts/demo-smoke.php
+done
 after=$(account)
 if [ "$before" != "$after" ]; then
     echo "Demo actions changed the regular API account." >&2

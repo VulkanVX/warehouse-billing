@@ -49,10 +49,18 @@ final class WeeklyDemo
                 throw new RuntimeException('Unexpected database settings');
             }
             $this->command(['php', 'artisan', 'migrate', '--force', '--no-interaction']);
+            $http = $this->env + ['APP_CONFIG_CACHE' => $cache];
+            if (getenv('TPE_DEMO') === '1') {
+                // This disk-backed database does not inherit the verified sandbox template.
+                require_once __DIR__.'/../docker/verify-layout.php';
+                verifyLeanLayout($this->db);
+            } else {
+                // Only Traditional's dedicated weekly listeners reuse a fixed database.
+                $http['BILLING_REUSE_DB'] = '1';
+            }
             // Migrations protect new installations by marking the current week
             // complete. Only this empty, disposable fixture needs the week due.
             $this->db->exec('DELETE FROM billing_runs');
-            $http = $this->env + ['APP_CONFIG_CACHE' => $cache, 'BILLING_REUSE_DB' => '1'];
             $this->command(['php', 'artisan', 'config:cache'], $http);
 
             $this->report['phase'] = 'seeding';

@@ -20,11 +20,29 @@ function answer(array $body, int $status = 200): never
 }
 
 $host = $_SERVER['HTTP_HOST'] ?? '';
-if (! preg_match('/\A(?:127\.0\.0\.1|localhost)(?::\d+)?\z/', $host) || getenv('DB_HOST') !== 'sandbox') {
+if (! preg_match('/\A(?:127\.0\.0\.1|localhost)(?::\d+)?\z/', $host)
+    || getenv('DB_HOST') !== 'sandbox' || getenv('DB_DATABASE') !== 'fixtures') {
     answer(['error' => 'Use the local demo stack.'], 403);
 }
 $path = $_SERVER['REQUEST_URI'];
 $stack = getenv('TPE_DEMO') === '1' ? 'optimized' : 'traditional';
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && $path === '/comparison') {
+    // Keep the direct report URL. Its only source is the offline demo.
+    $html = file_get_contents('demo/index.html');
+    $marker = '<template id="metrics-source">';
+    $start = strpos($html, $marker);
+    $end = $start === false ? false : strpos($html, '</template>', $start);
+    if ($end === false) {
+        answer(['error' => 'Comparison report unavailable.'], 404);
+    }
+    $start += strlen($marker);
+    header("Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    header('Content-Type: text/html; charset=UTF-8');
+    echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
+        '<title>Traditional vs TPE</title></head><body class="nojs">',
+        substr($html, $start, $end - $start), '</body></html>';
+    exit;
+}
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && in_array($path, ['/ready', '/ready?stack=1'], true)) {
     // The standalone HTML can check readiness on demand. No session or customer data.
     $origin = $_SERVER['HTTP_ORIGIN'] ?? '';

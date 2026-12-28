@@ -1,4 +1,4 @@
-name: warehouse-demo
+name: warehouse-review-traditional
 services:
   sandbox:
     image: postgres:17-bookworm
@@ -34,10 +34,12 @@ services:
   demo:
     networks: [playground]
     build:
-      context: .
+      context: ./stacks/traditional
       target: playground
     init: true
     command: ["sh", "demo/start.sh"]
+    volumes:
+      - ./demo:/srv/warehouse/demo:ro
     environment:
       APP_ENV: local
       DB_HOST: sandbox
